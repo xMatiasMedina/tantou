@@ -3,6 +3,8 @@
 
 /// The logo's own red: the median hue of its coloured pixels.
 const LOGO_HUE: f32 = 3.0;
+/// How much the recoloured icon's darkest colours are brightened (0 to 1).
+const DARK_LIFT: f32 = 0.12;
 
 /// How far to turn the icon's hues so its red becomes `tint`; 0 for no tint or a
 /// greyish accent with no clear hue.
@@ -26,6 +28,9 @@ pub fn recolour(rgba: &mut [u8], degrees: f32) {
         if saturation == 0.0 {
             continue;
         }
+        // The darkest fur is lifted a little so the silhouette still reads on a dark
+        // taskbar tinted with the same colour.
+        let value = DARK_LIFT + (1.0 - DARK_LIFT) * value;
         let [r, g, b] = rgb((hue + degrees).rem_euclid(360.0), saturation, value);
         pixel[..3].copy_from_slice(&[r, g, b]);
     }
@@ -151,7 +156,7 @@ mod tests {
     fn recolour_should_turn_red_into_blue_at_full_strength() {
         let mut pixel = [200, 0, 0, 255];
         recolour(&mut pixel, 240.0);
-        assert_eq!(pixel, [0, 0, 200, 255]);
+        assert_eq!(pixel, [0, 0, 207, 255]);
     }
 
     const ICON: &[u8] = include_bytes!("../icons/icon.ico");
