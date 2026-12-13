@@ -1,5 +1,5 @@
-import { Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from "@fluentui/react-components";
-import { Delete20Regular, DocumentPdf24Regular, FolderOpen20Regular, Info20Regular, Open20Regular, Settings20Regular } from "@fluentui/react-icons";
+﻿import { Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from "@fluentui/react-components";
+import { Delete20Regular, DocumentPdf24Regular, FolderOpen20Regular, History20Regular, Info20Regular, Open20Regular, Settings20Regular } from "@fluentui/react-icons";
 import { useCallback, useEffect, useState } from "react";
 import { openPath, openWithDialog } from "../actions";
 import { APP_NAME } from "../appName";
@@ -91,6 +91,13 @@ export function Hub({ system, onSystemChanged }: { system: SystemInfo | null; on
           <Tooltip content="Settings" relationship="label" withArrow>
             <Button appearance="subtle" icon={<Settings20Regular />} onClick={openSettings} />
           </Tooltip>
+          {recents && recents.length > 0 && (
+            <Tooltip content={recents[0].path} relationship="description" withArrow>
+              <Button icon={<History20Regular />} onClick={() => void openPath(recents[0].path)}>
+                Continue {recents[0].name}
+              </Button>
+            </Tooltip>
+          )}
           <Button appearance="primary" icon={<FolderOpen20Regular />} onClick={() => void openWithDialog()}>
             Open a PDF
           </Button>

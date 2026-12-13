@@ -1,5 +1,6 @@
 import { Button, Divider, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, ToggleButton, Tooltip } from "@fluentui/react-components";
 import {
+  ArrowReset20Regular,
   ArrowRedo20Regular,
   ArrowRotateClockwise20Regular,
   ArrowRotateCounterclockwise20Regular,
@@ -26,7 +27,7 @@ import {
   ZoomOut20Regular,
 } from "@fluentui/react-icons";
 import { useEffect, useState, type ReactElement } from "react";
-import { closeToHub, controller, openWithDialog, print, revealCurrent, save, sign } from "../actions";
+import { closeToHub, controller, openWithDialog, print, revealCurrent, revertToSaved, save, sign } from "../actions";
 import { toggleAssistant, useAssistant } from "../ai/assistant";
 import { toggleFullscreen } from "../host";
 import { isDirty, useStore } from "../store";
@@ -226,6 +227,9 @@ export function Toolbar() {
               <MenuDivider />
               <MenuItem icon={<FolderOpen20Regular />} onClick={() => void revealCurrent()}>
                 Show in folder
+              </MenuItem>
+              <MenuItem icon={<ArrowReset20Regular />} onClick={() => void revertToSaved()}>
+                Reset to last save
               </MenuItem>
               <MenuDivider />
               <MenuItem icon={<Settings20Regular />} onClick={openSettings}>

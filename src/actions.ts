@@ -1,6 +1,7 @@
 // Application service: every user-level operation (open, save, add pages,
 // sign, print...) as one function that coordinates the store, the Rust
 // backend and the pdf.js controller. Components only call these.
+import { ask } from "@tauri-apps/plugin-dialog";
 import { InvalidPDFException } from "pdfjs-dist";
 import { backend, errorMessage, type EditOp, type PagePosition, type PageRange } from "./backend";
 import * as host from "./host";
@@ -80,8 +81,8 @@ export async function confirmLeave(): Promise<boolean> {
   return true;
 }
 
-export async function openPath(path: string): Promise<void> {
-  if (!(await confirmLeave())) return;
+export async function openPath(path: string, discardChanges = false): Promise<void> {
+  if (!discardChanges && !(await confirmLeave())) return;
   const name = path.split(/[\\/]/).pop() ?? path;
   useStore.getState().setBusy("Opening…");
   try {
@@ -100,6 +101,23 @@ export async function openPath(path: string): Promise<void> {
   } finally {
     useStore.getState().setBusy(null);
   }
+}
+
+/** Drops every change since the last save by reading the file again from disk. */
+export async function revertToSaved(): Promise<void> {
+  const s = useStore.getState();
+  const path = s.doc?.path;
+  if (!path) return;
+  if (isDirty(s)) {
+    const discard = await ask("Undo every change since the last save? This can't be undone.", {
+      title: s.doc?.name ?? "Reset to last save",
+      kind: "warning",
+      okLabel: "Reset",
+      cancelLabel: "Cancel",
+    });
+    if (!discard) return;
+  }
+  await openPath(path, true);
 }
 
 export async function openWithDialog(): Promise<void> {
