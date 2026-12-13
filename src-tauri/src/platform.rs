@@ -188,6 +188,47 @@ mod imp {
         }
     }
 
+    /// Gives the window its own taskbar identity. Windows otherwise matches the window to
+    /// Tantou's Start-menu shortcut and shows that shortcut's (red) icon on the taskbar,
+    /// whatever icon the window sets; with an identity of its own the window's icon shows.
+    /// Pinning such a window keeps working: it relaunches `relaunch` under `name`.
+    pub fn set_window_app_id(
+        hwnd: HWND,
+        id: &str,
+        relaunch: &str,
+        name: &str,
+    ) -> windows::core::Result<()> {
+        use windows::Win32::Storage::EnhancedStorage::{
+            PKEY_AppUserModel_ID, PKEY_AppUserModel_RelaunchCommand,
+            PKEY_AppUserModel_RelaunchDisplayNameResource,
+        };
+        use windows::Win32::System::Com::StructuredStorage::{
+            PROPVARIANT, PVCHF_DEFAULT, PropVariantChangeType,
+        };
+        use windows::Win32::System::Variant::VT_LPWSTR;
+        use windows::Win32::UI::Shell::PropertiesSystem::{
+            IPropertyStore, SHGetPropertyStoreForWindow,
+        };
+
+        // The taskbar reads these as plain wide strings, not the BSTRs `From<&str>` makes.
+        fn wide(text: &str) -> windows::core::Result<PROPVARIANT> {
+            let mut out = PROPVARIANT::default();
+            // SAFETY: both PROPVARIANTs are valid; `out` owns the converted copy.
+            unsafe {
+                PropVariantChangeType(&mut out, &PROPVARIANT::from(text), PVCHF_DEFAULT, VT_LPWSTR)?
+            };
+            Ok(out)
+        }
+        // SAFETY: a live window handle; the store is released when it drops.
+        unsafe {
+            let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd)?;
+            store.SetValue(&PKEY_AppUserModel_RelaunchCommand, &wide(relaunch)?)?;
+            store.SetValue(&PKEY_AppUserModel_RelaunchDisplayNameResource, &wide(name)?)?;
+            store.SetValue(&PKEY_AppUserModel_ID, &wide(id)?)?;
+            store.Commit()
+        }
+    }
+
     /// Tells Tantou's subclass apart from others on the same window.
     const CAPTION_SUBCLASS: usize = 0x7A47;
 
@@ -325,7 +366,7 @@ mod imp {
 #[cfg(windows)]
 pub use imp::{
     accent_palette, acrylic_available, default_pdf_handler, follow_activation, glass_tint,
-    open_default_apps_settings, set_window_icons, tint_caption, use_acrylic,
+    open_default_apps_settings, set_window_app_id, set_window_icons, tint_caption, use_acrylic,
 };
 
 /// First Windows 11 build (22H2) whose window manager draws acrylic behind an app's own window.

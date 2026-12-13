@@ -229,6 +229,10 @@ fn route_files(app: &AppHandle, files: Vec<PathBuf>) {
     }
 }
 
+/// The taskbar identity of windows whose icon is recoloured (see `set_window_app_id`).
+#[cfg(windows)]
+const TINTED_APP_ID: &str = "com.xmatiasmedina.tantou.accent";
+
 /// Gives the window's own icon (taskbar, title bar, Alt+Tab) the accent colour, like
 /// the logo on the hub. The installed icon (Start menu, shortcuts) stays as it is.
 fn tint_icon(window: &WebviewWindow, tint: Option<[u8; 3]>) {
@@ -245,8 +249,23 @@ fn tint_icon(window: &WebviewWindow, tint: Option<[u8; 3]>) {
     let mut rgba = icon.rgba().to_vec();
     crate::icon_tint::recolour(&mut rgba, degrees);
     #[cfg(windows)]
-    if let Ok(hwnd) = window.hwnd() {
-        crate::platform::set_window_icons(hwnd, &rgba, icon.width());
+    {
+        let relaunch = std::env::current_exe()
+            .map(|exe| format!("\"{}\"", exe.display()))
+            .unwrap_or_default();
+        let size = icon.width();
+        let target = window.clone();
+        // The window's property store is COM: work on the UI thread, where COM is set up.
+        report(window.run_on_main_thread(move || {
+            if let Ok(hwnd) = target.hwnd() {
+                if let Err(err) =
+                    crate::platform::set_window_app_id(hwnd, TINTED_APP_ID, &relaunch, "短刀")
+                {
+                    eprintln!("tantou: taskbar identity: {err}");
+                }
+                crate::platform::set_window_icons(hwnd, &rgba, size);
+            }
+        }));
     }
 }
 
