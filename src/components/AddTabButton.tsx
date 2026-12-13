@@ -9,16 +9,25 @@ interface Suggestion {
   name: string;
 }
 
+interface Section {
+  title: string;
+  inFolder: boolean;
+  items: Suggestion[];
+}
+
+/** Lines visible at once; a longer folder list scrolls. */
+const ROWS = 4;
+
 const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 /**
  * "+" and, while the pointer is over it, a short list above it of PDFs to open in a new tab:
  * the rest of the focused document's folder (most recently used first, never-opened last),
- * or else the latest documents. Clicking + itself still asks for a file.
+ * topped up with recent documents when the folder has fewer than four to offer. Clicking + itself still asks for a file.
  */
 export function AddTabButton({ onOpenChange }: { onOpenChange(open: boolean): void }) {
-  const [list, setList] = useState<{ title: string; inFolder: boolean; items: Suggestion[] } | null>(null);
+  const [sections, setSections] = useState<Section[] | null>(null);
   const hide = useRef<number | undefined>(undefined);
 
   const show = async () => {
@@ -34,62 +43,62 @@ export function AddTabButton({ onOpenChange }: { onOpenChange(open: boolean): vo
     }
     const lastUsed = (p: string) => recents.find((r) => samePath(r.path, p))?.openedAt ?? 0;
     const folder = active ? folderOf(useFolders.getState().folders, active.path) : undefined;
-    const next = folder
-      ? {
-          title: folder.name,
-          inFolder: true,
-          items: folder.paths
-            .filter((p) => !open(p))
-            .sort((x, y) => lastUsed(y) - lastUsed(x))
-            .map((p) => ({ path: p, name: recents.find((r) => samePath(r.path, p))?.name ?? baseName(p) })),
-        }
-      : {
-          title: "Recent",
-          inFolder: false,
-          items: [...recents]
-            .sort((x, y) => y.openedAt - x.openedAt)
-            .filter((r) => !open(r.path))
-            .slice(0, 4)
-            .map((r) => ({ path: r.path, name: r.name })),
-        };
-    setList(next);
+    const inFolder: Suggestion[] = (folder?.paths ?? [])
+      .filter((p) => !open(p))
+      .sort((x, y) => lastUsed(y) - lastUsed(x))
+      .map((p) => ({ path: p, name: recents.find((r) => samePath(r.path, p))?.name ?? baseName(p) }));
+    // A folder with 4 or more to offer fills the list (and scrolls); with fewer, recent documents
+    // make up the rest, so there are always up to 4 lines.
+    const recent: Suggestion[] = [...recents]
+      .sort((x, y) => y.openedAt - x.openedAt)
+      .filter((r) => !open(r.path) && !inFolder.some((f) => samePath(f.path, r.path)))
+      .slice(0, Math.max(0, ROWS - inFolder.length))
+      .map((r) => ({ path: r.path, name: r.name }));
+    const next: Section[] = [];
+    if (folder && inFolder.length) next.push({ title: folder.name, inFolder: true, items: inFolder });
+    if (recent.length) next.push({ title: "Recent", inFolder: false, items: recent });
+    setSections(next);
     onOpenChange(true);
   };
 
   const close = () => {
     window.clearTimeout(hide.current);
     hide.current = window.setTimeout(() => {
-      setList(null);
+      setSections(null);
       onOpenChange(false);
     }, 180);
   };
 
   return (
     <div className="tab-add-wrap" onPointerEnter={() => void show()} onPointerLeave={close}>
-      {list && list.items.length > 0 && (
-        <div className="tab-suggest" role="menu" aria-label={`Open from ${list.title}`}>
-          <div className="tab-suggest-title">
-            {list.inFolder ? <Folder16Regular /> : <History16Regular />}
-            <span>{list.title}</span>
-          </div>
-          <div className="tab-suggest-list">
-            {list.items.map((item) => (
-              <button
-                key={item.path}
-                type="button"
-                role="menuitem"
-                className="tab-suggest-item"
-                title={item.path}
-                onClick={() => {
-                  setList(null);
-                  onOpenChange(false);
-                  void addTab(item.path, true);
-                }}
-              >
-                {item.name}
-              </button>
-            ))}
-          </div>
+      {sections && sections.length > 0 && (
+        <div className="tab-suggest" role="menu" aria-label="Open in a new tab">
+          {sections.map((section) => (
+            <div key={section.title + section.inFolder} className="tab-suggest-section">
+              <div className="tab-suggest-title">
+                {section.inFolder ? <Folder16Regular /> : <History16Regular />}
+                <span>{section.title}</span>
+              </div>
+              <div className="tab-suggest-list">
+                {section.items.map((item) => (
+                  <button
+                    key={item.path}
+                    type="button"
+                    role="menuitem"
+                    className="tab-suggest-item"
+                    title={item.path}
+                    onClick={() => {
+                      setSections(null);
+                      onOpenChange(false);
+                      void addTab(item.path, true);
+                    }}
+                  >
+                    {item.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       )}
       <button type="button" className="tab-add" aria-label="Open a PDF in a new tab" onClick={() => void addTabFromDialog()}>

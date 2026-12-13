@@ -509,3 +509,9 @@ body.pointer-dragging * {
   outline: none;
 }
 
+.tab-suggest-section + .tab-suggest-section {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+}
+
