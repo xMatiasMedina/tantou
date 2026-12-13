@@ -69,7 +69,10 @@ pub fn create_window(app: &AppHandle, file: Option<PathBuf>) -> tauri::Result<We
         // Shown once its backdrop is in place, so it never flashes see-through.
         .visible(false)
         // Ctrl+F, Ctrl+P, F5... belong to Tantou, not to the embedded browser.
-        .browser_accelerator_keys(false);
+        .browser_accelerator_keys(false)
+        // With WebView2's zoom control off, touchpad pinches never reach the page.
+        // It stays on so they arrive as Ctrl+wheel; the page blocks the browser's own zoom.
+        .zoom_hotkeys_enabled(true);
     let window = if acrylic {
         // No background colour anywhere: the page is clear, so Windows' acrylic shows.
         builder.transparent(true).build()?

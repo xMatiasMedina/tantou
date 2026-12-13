@@ -1,6 +1,7 @@
 /* Home-screen folders: a row of folder tiles above Recent, and dragged-tile feedback. */
-.hub-folders {
-  margin-bottom: 60px;
+/* Beats the shared `.hub-section { margin: 0 auto }`, which used to cancel this gap. */
+.hub-section.hub-folders {
+  margin-bottom: 56px;
 }
 
 .hub-section-head {
