@@ -17,13 +17,15 @@ interface Section {
 
 /** Lines visible at once; a longer folder list scrolls. */
 const ROWS = 4;
+/** Most documents of the same folder offered, most recently used first. */
+const FOLDER_MAX = 12;
 
 const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 /**
  * "+" and, while the pointer is over it, a short list above it of PDFs to open in a new tab:
- * the rest of the focused document's folder (most recently used first, never-opened last),
+ * the rest of the focused document's folder (up to 12, most recently used first, never-opened last),
  * topped up with recent documents when the folder has fewer than four to offer. Clicking + itself still asks for a file.
  */
 export function AddTabButton({ onOpenChange }: { onOpenChange(open: boolean): void }) {
@@ -46,6 +48,7 @@ export function AddTabButton({ onOpenChange }: { onOpenChange(open: boolean): vo
     const inFolder: Suggestion[] = (folder?.paths ?? [])
       .filter((p) => !open(p))
       .sort((x, y) => lastUsed(y) - lastUsed(x))
+      .slice(0, FOLDER_MAX)
       .map((p) => ({ path: p, name: recents.find((r) => samePath(r.path, p))?.name ?? baseName(p) }));
     // A folder with 4 or more to offer fills the list (and scrolls); with fewer, recent documents
     // make up the rest, so there are always up to 4 lines.
