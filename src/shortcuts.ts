@@ -4,6 +4,7 @@ import { closeToHub, controller, openWithDialog, print, save } from "./actions";
 import { FOCUS_FIND_EVENT } from "./components/FindBar";
 import { toggleFullscreen } from "./host";
 import { useStore } from "./store";
+import { toggleAssistant } from "./ai/assistant";
 
 const NUDGE = 1;
 const NUDGE_FAST = 10;
@@ -48,6 +49,8 @@ export function useShortcuts(): void {
           s.setFindOpen(true);
           window.dispatchEvent(new Event(FOCUS_FIND_EVENT));
         } else if (key === "w") void closeToHub();
+        // Opens and closes the AI assistant, also while typing in it.
+        else if (key === "b") toggleAssistant();
         else if (key === "=" || key === "+") controller.zoom(1);
         else if (key === "-") controller.zoom(-1);
         else if (key === "0") controller.setScale("page-fit");

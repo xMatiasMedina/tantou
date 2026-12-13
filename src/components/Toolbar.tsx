@@ -179,7 +179,7 @@ export function Toolbar() {
             <span className="tb-label tb-label-secondary">Organize</span>
           </Button>
         </Tip>
-        <Tip label="Ask the AI assistant about this PDF">
+        <Tip label="Ask the AI assistant about this PDF (Ctrl+B)">
           <ToggleButton appearance="subtle" icon={<Sparkle20Regular />} checked={assistantOpen} onClick={() => toggleAssistant()}>
             <span className="tb-label">Assistant</span>
           </ToggleButton>
