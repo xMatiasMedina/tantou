@@ -279,12 +279,14 @@
   box-shadow: 0 -2px 12px rgb(0 0 0 / 35%);
 }
 
+/* Hover and active colours are laid over the base, exactly as the fused split tab paints them,
+   so a hovered or active tab looks the same whether it stands alone or sits in the split. */
 .tab:hover::before {
-  background: rgb(46 40 40 / 88%);
+  background: linear-gradient(rgb(46 40 40 / 88%), rgb(46 40 40 / 88%)), rgb(28 24 24 / 82%);
 }
 
 .tab.active::before {
-  background: rgb(62 54 54 / 94%);
+  background: linear-gradient(rgb(62 54 54 / 94%), rgb(62 54 54 / 94%)), rgb(28 24 24 / 82%);
 }
 
 /* The last page can still scroll clear of the bar. */
