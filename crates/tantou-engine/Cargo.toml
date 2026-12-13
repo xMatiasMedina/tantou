@@ -1,0 +1,21 @@
+[package]
+name = "tantou-engine"
+version = "0.1.0"
+edition = "2021"
+description = "PDF writing engine for Tantou: text/image stamps, page rotation and deletion, appending PDFs and images."
+publish = false
+
+[lib]
+name = "tantou_engine"
+path = "src/lib.rs"
+
+[dependencies]
+base64 = "0.22"
+# Default features minus `chrono-clock` (dates are not used); `rayon` keeps parsing of large files parallel.
+lopdf = { version = "0.48", default-features = false, features = ["rayon"] }
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1"

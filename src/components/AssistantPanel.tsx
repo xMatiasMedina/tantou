@@ -1,0 +1,172 @@
+import { Button, Spinner, Textarea, Tooltip } from "@fluentui/react-components";
+import { Broom20Regular, Dismiss20Regular, ErrorCircle16Filled, Send20Filled, Settings20Regular, Sparkle20Regular, Stop20Filled } from "@fluentui/react-icons";
+import { useEffect, useRef, useState } from "react";
+import { controller } from "../actions";
+import { ask, clearConversation, stop, syncDocument, toggleAssistant, useAssistant, visibleText, type ChatEntry } from "../ai/assistant";
+import { Markdown } from "../ai/markdown";
+import { useStore } from "../store";
+import { openSettings } from "../ui-bridge";
+
+const SUGGESTIONS = ["Summarize this document", "List the dates, amounts and names in it", "Add today's date at the top of the first page"];
+
+const goTo = (page: number) => {
+  const count = controller.document?.numPages ?? 0;
+  if (page >= 1 && page <= count) controller.goToPage(page);
+};
+
+function Entry({ entry }: { entry: ChatEntry }) {
+  switch (entry.kind) {
+    case "user":
+      return <div className="chat-user">{entry.text}</div>;
+    case "activity":
+      return <div className={`chat-activity${entry.failed ? " failed" : ""}`}>{entry.text}</div>;
+    case "error":
+      return (
+        <div className="chat-error" role="alert">
+          <ErrorCircle16Filled />
+          <span>{entry.text}</span>
+        </div>
+      );
+    default: {
+      const text = visibleText(entry.text);
+      return text ? (
+        <div className="chat-answer">
+          <Markdown text={text} goTo={goTo} />
+        </div>
+      ) : (
+        <div className="chat-thinking" aria-live="polite">
+          <Spinner size="extra-tiny" /> Thinking…
+        </div>
+      );
+    }
+  }
+}
+
+export function AssistantPanel() {
+  const entries = useAssistant((s) => s.entries);
+  const busy = useAssistant((s) => s.busy);
+  const settings = useAssistant((s) => s.settings);
+  const docPath = useStore((s) => s.doc?.path);
+  const [draft, setDraft] = useState("");
+  const logRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => syncDocument(), [docPath]);
+  useEffect(() => inputRef.current?.focus(), []);
+
+  // Follow the conversation while it grows, unless the user scrolled up to read.
+  const pinned = useRef(true);
+  useEffect(() => {
+    const log = logRef.current;
+    if (log && pinned.current) log.scrollTop = log.scrollHeight;
+  }, [entries]);
+
+  // A new install has no service yet: point to Settings instead of failing on the first question.
+  const needsSetup = settings !== null && (!settings.baseUrl.trim() || !settings.model.trim());
+  const needsKey = settings !== null && !needsSetup && !settings.hasKey;
+
+  const send = (text: string) => {
+    if (!text.trim() || busy || needsSetup) return;
+    setDraft("");
+    pinned.current = true;
+    void ask(text);
+  };
+
+  return (
+    <aside className="assistant" aria-label="Assistant">
+      <header className="assistant-head">
+        <Sparkle20Regular className="assistant-mark" />
+        <div className="assistant-title">
+          <span>Assistant</span>
+          {settings?.model && <span className="assistant-model">{settings.model}</span>}
+        </div>
+        <Tooltip content="New conversation" relationship="label" withArrow>
+          <Button appearance="subtle" size="small" icon={<Broom20Regular />} onClick={clearConversation} disabled={!entries.length} />
+        </Tooltip>
+        <Tooltip content="AI settings" relationship="label" withArrow>
+          <Button appearance="subtle" size="small" icon={<Settings20Regular />} onClick={openSettings} />
+        </Tooltip>
+        <Tooltip content="Close" relationship="label" withArrow>
+          <Button appearance="subtle" size="small" icon={<Dismiss20Regular />} onClick={() => toggleAssistant(false)} />
+        </Tooltip>
+      </header>
+
+      <div
+        ref={logRef}
+        className="assistant-log"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        }}
+      >
+        {entries.length === 0 ? (
+          <div className="assistant-empty">
+            <p className="assistant-empty-title">Ask about this PDF, or ask for a change.</p>
+            <p className="assistant-empty-text">Changes appear as unsaved edits until you save.</p>
+            {needsSetup && (
+              <p className="assistant-empty-text">
+                To start, connect an AI service in{" "}
+                <button type="button" className="page-link" onClick={openSettings}>
+                  Settings
+                </button>
+                .
+              </p>
+            )}
+            {needsKey && (
+              <p className="assistant-empty-text">
+                No API key saved. If the service needs one, add it in{" "}
+                <button type="button" className="page-link" onClick={openSettings}>
+                  Settings
+                </button>
+                .
+              </p>
+            )}
+            <div className="assistant-suggestions">
+              {SUGGESTIONS.map((s) => (
+                <button key={s} type="button" className="suggestion" onClick={() => send(s)} disabled={busy || needsSetup}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          entries.map((entry) => <Entry key={entry.id} entry={entry} />)
+        )}
+      </div>
+
+      <form
+        className="assistant-input"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send(draft);
+        }}
+      >
+        <Textarea
+          ref={inputRef}
+          className="assistant-textarea"
+          resize="none"
+          value={draft}
+          placeholder="Ask a question or describe a change"
+          onChange={(_, d) => setDraft(d.value)}
+          onKeyDown={(e) => {
+            // Enter sends, Shift+Enter adds a line. Other keys go on to the app's
+            // shortcuts, which leave typing keys to text boxes but still save on Ctrl+S.
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              send(draft);
+            }
+          }}
+        />
+        {busy ? (
+          <Tooltip content="Stop" relationship="label" withArrow>
+            <Button appearance="subtle" icon={<Stop20Filled />} onClick={stop} />
+          </Tooltip>
+        ) : (
+          <Tooltip content="Send (Enter)" relationship="label" withArrow>
+            <Button appearance="primary" icon={<Send20Filled />} type="submit" disabled={!draft.trim() || needsSetup} />
+          </Tooltip>
+        )}
+      </form>
+    </aside>
+  );
+}

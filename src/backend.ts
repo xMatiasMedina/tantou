@@ -1,0 +1,262 @@
+// Gateway to the Rust backend (one typed function per IPC command).
+// Outside Tauri (plain browser, for UI checks) a small in-memory fake stands in.
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type { GlassColors } from "./glass";
+
+/** 1-based, inclusive page numbers. */
+export interface PageRange {
+  start: number;
+  end: number;
+}
+
+export interface DocumentInfo {
+  path: string;
+  name: string;
+  size: number;
+}
+
+export interface RecentDocument {
+  path: string;
+  name: string;
+  folder: string;
+  openedAt: number;
+  pageCount?: number;
+  thumbnail?: string;
+}
+
+export interface SystemInfo {
+  accentPalette: string[] | null;
+  glass: GlassColors;
+  isDefaultPdfApp: boolean;
+  version: string;
+}
+
+export interface BackendError {
+  kind: string;
+  message: string;
+}
+
+export type Matrix = [number, number, number, number, number, number];
+
+export type EditOp =
+  | { kind: "text"; pageIndex: number; matrix: Matrix; fontSize: number; lineHeight: number; color: [number, number, number]; lines: string[] }
+  | { kind: "image"; pageIndex: number; matrix: Matrix; png: string }
+  | { kind: "ink"; pageIndex: number; matrix: Matrix; color: [number, number, number]; width: number; strokes: number[][] }
+  | { kind: "rotate"; pageIndex: number; degrees: number }
+  | { kind: "deletePage"; pageIndex: number };
+
+/** Where added pages go. */
+export type PagePosition = "start" | "end";
+
+/** The AI service the assistant talks to (any OpenAI-compatible API). */
+export interface AiSettings {
+  baseUrl: string;
+  model: string;
+  /** The key itself never leaves the backend (it lives in Windows Credential Manager). */
+  hasKey: boolean;
+}
+
+export interface AiModel {
+  id: string;
+  contextLength: number | null;
+}
+
+export interface AiToolCall {
+  id: string;
+  name: string;
+  /** JSON text, exactly as the model wrote it. */
+  arguments: string;
+}
+
+export interface AiMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string | null;
+  toolCalls?: AiToolCall[];
+  toolCallId?: string;
+}
+
+export interface AiToolDef {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export type AiEvent = { kind: "text"; delta: string } | { kind: "reasoning"; delta: string } | { kind: "toolCall"; name: string };
+
+export interface AiReply {
+  content: string;
+  toolCalls: AiToolCall[];
+  finishReason: string | null;
+}
+
+export interface Backend {
+  takeLaunchFile(): Promise<string | null>;
+  openDocument(path: string): Promise<DocumentInfo>;
+  documentBytes(): Promise<Uint8Array>;
+  replaceDocumentBytes(bytes: Uint8Array): Promise<void>;
+  setDocumentPassword(password: string): Promise<void>;
+  applyEdits(ops: EditOp[]): Promise<Uint8Array>;
+  appendFiles(paths: string[], at: PagePosition): Promise<Uint8Array>;
+  addBlankPage(at: PagePosition): Promise<Uint8Array>;
+  /** Writes each part (1-based, inclusive pages) as its own file in `folder`; resolves to the paths. */
+  splitDocument(parts: PageRange[], pageCount: number, folder: string): Promise<string[]>;
+  saveDocument(path?: string): Promise<DocumentInfo>;
+  closeDocument(): Promise<void>;
+  listRecent(): Promise<RecentDocument[]>;
+  updateRecent(path: string, pageCount?: number, thumbnail?: string): Promise<void>;
+  removeRecent(path: string): Promise<void>;
+  clearRecent(): Promise<void>;
+  revealInFolder(path: string): Promise<void>;
+  systemInfo(): Promise<SystemInfo>;
+  openDefaultAppsSettings(): Promise<boolean>;
+  aiGetSettings(): Promise<AiSettings>;
+  /** `apiKey`: null keeps the stored key, "" removes it, anything else replaces it. */
+  aiSaveSettings(settings: { baseUrl: string; model: string; apiKey: string | null }): Promise<AiSettings>;
+  /** `apiKey` as for aiSaveSettings, but only for this request (testing before saving). */
+  aiListModels(baseUrl: string, apiKey: string | null): Promise<AiModel[]>;
+  aiChat(requestId: string, messages: AiMessage[], tools: AiToolDef[], onEvent: (event: AiEvent) => void): Promise<AiReply>;
+  aiCancel(requestId: string): Promise<void>;
+}
+
+export const isTauri = "__TAURI_INTERNALS__" in window;
+
+const bytes = (buffer: ArrayBuffer) => new Uint8Array(buffer);
+
+const tauriBackend: Backend = {
+  takeLaunchFile: () => invoke("take_launch_file"),
+  openDocument: (path) => invoke("open_document", { path }),
+  documentBytes: async () => bytes(await invoke<ArrayBuffer>("document_bytes")),
+  replaceDocumentBytes: (data) => invoke("replace_document_bytes", data),
+  setDocumentPassword: (password) => invoke("set_document_password", { password }),
+  applyEdits: async (ops) => bytes(await invoke<ArrayBuffer>("apply_edits", { ops })),
+  appendFiles: async (paths, at) => bytes(await invoke<ArrayBuffer>("append_files", { paths, at })),
+  addBlankPage: async (at) => bytes(await invoke<ArrayBuffer>("add_blank_page", { at })),
+  splitDocument: (parts, pageCount, folder) => invoke<string[]>("split_document", { parts, pageCount, folder }),
+  saveDocument: (path) => invoke("save_document", { path: path ?? null }),
+  closeDocument: () => invoke("close_document"),
+  listRecent: () => invoke("list_recent"),
+  updateRecent: (path, pageCount, thumbnail) => invoke("update_recent", { path, pageCount: pageCount ?? null, thumbnail: thumbnail ?? null }),
+  removeRecent: (path) => invoke("remove_recent", { path }),
+  clearRecent: () => invoke("clear_recent"),
+  revealInFolder: (path) => invoke("reveal_in_folder", { path }),
+  systemInfo: () => invoke("system_info"),
+  openDefaultAppsSettings: () => invoke("open_default_apps_settings"),
+  aiGetSettings: () => invoke("ai_get_settings"),
+  aiSaveSettings: ({ baseUrl, model, apiKey }) => invoke("ai_save_settings", { baseUrl, model, apiKey }),
+  aiListModels: (baseUrl, apiKey) => invoke("ai_list_models", { baseUrl, apiKey }),
+  aiChat: (requestId, messages, tools, onEvent) => {
+    const channel = new Channel<AiEvent>();
+    channel.onmessage = onEvent;
+    return invoke("ai_chat", { requestId, messages, tools, onEvent: channel });
+  },
+  aiCancel: (requestId) => invoke("ai_cancel", { requestId }),
+};
+
+/** Browser stand-in: serves /qa/sample.pdf and keeps recents in memory. Edits are no-ops. */
+function createFakeBackend(): Backend {
+  let current: { info: DocumentInfo; data: Uint8Array } | null = null;
+  let recents: RecentDocument[] = [];
+  const load = async (path: string) => {
+    const response = await fetch(path.startsWith("/") ? path : "/qa/sample.pdf");
+    if (!response.ok) throw { kind: "notFound", message: `Couldn't find "${path}".` } satisfies BackendError;
+    return new Uint8Array(await response.arrayBuffer());
+  };
+  return {
+    takeLaunchFile: async () => new URLSearchParams(location.search).get("open"),
+    openDocument: async (path) => {
+      const data = await load(path);
+      const name = path.split(/[\\/]/).pop() ?? path;
+      current = { info: { path, name, size: data.length }, data };
+      recents = [{ path, name, folder: "Browser preview", openedAt: Date.now() }, ...recents.filter((r) => r.path !== path)];
+      return current.info;
+    },
+    documentBytes: async () => current?.data.slice() ?? new Uint8Array(),
+    replaceDocumentBytes: async (data) => {
+      if (current) current.data = data.slice();
+    },
+    setDocumentPassword: async () => undefined,
+    applyEdits: async () => current?.data.slice() ?? new Uint8Array(),
+    appendFiles: async () => current?.data.slice() ?? new Uint8Array(),
+    addBlankPage: async () => current?.data.slice() ?? new Uint8Array(),
+    splitDocument: async (parts, _pageCount, folder) => parts.map((_, i) => `${folder}/sample - part ${i + 1}.pdf`),
+    saveDocument: async (path) => ({ ...(current?.info ?? { path: "", name: "", size: 0 }), ...(path ? { path, name: path.split(/[\\/]/).pop() ?? path } : {}) }),
+    closeDocument: async () => {
+      current = null;
+    },
+    listRecent: async () => recents,
+    updateRecent: async (path, pageCount, thumbnail) => {
+      recents = recents.map((r) => (r.path === path ? { ...r, pageCount: pageCount ?? r.pageCount, thumbnail: thumbnail ?? r.thumbnail } : r));
+    },
+    removeRecent: async (path) => {
+      recents = recents.filter((r) => r.path !== path);
+    },
+    clearRecent: async () => {
+      recents = [];
+    },
+    revealInFolder: async () => {},
+    systemInfo: async () => ({
+      accentPalette: null,
+      glass: { shade: "rgb(0 0 0 / 75%)", tint: null },
+      isDefaultPdfApp: false,
+      version: "dev",
+    }),
+    openDefaultAppsSettings: async () => false,
+    ...createFakeAi(),
+  };
+}
+
+/**
+ * Browser stand-in for the AI service: answers in a few streamed chunks, and
+ * asks for one add_text call when a message says "stamp", so the assistant's
+ * tool loop can be exercised without a server.
+ */
+function createFakeAi(): Pick<Backend, "aiGetSettings" | "aiSaveSettings" | "aiListModels" | "aiChat" | "aiCancel"> {
+  let settings: AiSettings = { baseUrl: "http://localhost:11434", model: "fake-model", hasKey: false };
+  const cancelled = new Set<string>();
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  return {
+    aiGetSettings: async () => settings,
+    aiSaveSettings: async ({ baseUrl, model, apiKey }) => {
+      settings = { baseUrl, model, hasKey: apiKey === null ? settings.hasKey : apiKey !== "" };
+      return settings;
+    },
+    aiListModels: async (baseUrl) => {
+      await wait(300);
+      if (!baseUrl.startsWith("http")) throw { kind: "ai", message: "Couldn't reach the AI service. Check the address." } satisfies BackendError;
+      return [
+        { id: "fake-model", contextLength: 32768 },
+        { id: "fake-model-large", contextLength: 65536 },
+      ];
+    },
+    aiChat: async (requestId, messages, _tools, onEvent) => {
+      const last = messages.at(-1);
+      if (last?.role === "user" && /stamp/i.test(last.content ?? "")) {
+        onEvent({ kind: "toolCall", name: "add_text" });
+        return { content: "", toolCalls: [{ id: "call_0", name: "add_text", arguments: '{"page":1,"x":72,"y":72,"text":"APPROVED","fontSize":18,"color":"#c42b1c"}' }], finishReason: "tool_calls" };
+      }
+      const table = "<think>The user wants a table.</think>Here are the amounts (página 1, 2ページ):\n\n| Line | Item | Amount |\n|---|---|---:|\n| 1 | Invoice total | **12,345 yen** |\n| 2 | Same again, see page 2 | 12,345 yen |\n\nThat's all.";
+      const answer =
+        last?.role === "tool"
+          ? "Done: I added **APPROVED** at the top of page 1."
+          : /table/i.test(last?.content ?? "")
+            ? table
+            : "This is a *fake* answer from the browser preview.\n\n- It streams in pieces\n- It mentions page 2 so links can be checked";
+      for (const word of answer.split(/(?<= )/)) {
+        if (cancelled.delete(requestId)) throw { kind: "ai", message: "Stopped." } satisfies BackendError;
+        onEvent({ kind: "text", delta: word });
+        await wait(40);
+      }
+      return { content: answer, toolCalls: [], finishReason: "stop" };
+    },
+    aiCancel: async (requestId) => void cancelled.add(requestId),
+  };
+}
+
+export const backend: Backend = isTauri ? tauriBackend : createFakeBackend();
+
+/** Human-readable message for anything a backend call or pdf.js throws. */
+export function errorMessage(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error && typeof error === "object" && "message" in error && typeof error.message === "string") return error.message;
+  return "Something went wrong.";
+}
