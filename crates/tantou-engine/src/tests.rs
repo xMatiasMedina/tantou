@@ -1538,3 +1538,117 @@ fn append_should_still_add_pages_at_the_end() {
         page_content(&doc, 2).contains("% source") && !page_content(&doc, 0).contains("% source")
     );
 }
+
+fn highlight(page_index: u32) -> EditOp {
+    EditOp::Highlight(crate::HighlightStamp {
+        page_index,
+        quads: vec![[72.0, 712.0, 300.0, 712.0, 72.0, 698.0, 300.0, 698.0]],
+        color: [1.0, 0.9, 0.0],
+    })
+}
+
+fn page_annots(doc: &Document, index: usize) -> Vec<ObjectId> {
+    page_dict(doc, index)
+        .get(b"Annots")
+        .and_then(Object::as_array)
+        .map(|a| a.iter().filter_map(|o| o.as_reference().ok()).collect())
+        .unwrap_or_default()
+}
+
+fn colour_of(doc: &Document, id: ObjectId) -> Vec<f32> {
+    doc.get_dictionary(id)
+        .and_then(|d| d.get(b"C"))
+        .and_then(Object::as_array)
+        .map(|a| a.iter().filter_map(|o| o.as_float().ok()).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn highlight_should_add_a_highlight_annotation_with_quads_colour_and_appearance() {
+    let out = apply_edits(&pdf(&pages(1)), &[highlight(0)]).expect("apply");
+    let doc = load(&out);
+    let annots = page_annots(&doc, 0);
+    assert_eq!(annots.len(), 1);
+    let dict = doc.get_dictionary(annots[0]).expect("annot");
+    assert_eq!(
+        dict.get(b"Subtype").and_then(Object::as_name).ok(),
+        Some(&b"Highlight"[..])
+    );
+    assert_eq!(
+        dict.get(b"QuadPoints")
+            .and_then(Object::as_array)
+            .map(Vec::len)
+            .ok(),
+        Some(8)
+    );
+    assert_eq!(colour_of(&doc, annots[0]), vec![1.0, 0.9, 0.0]);
+    let appearance = dict
+        .get(b"AP")
+        .and_then(Object::as_dict)
+        .and_then(|ap| ap.get(b"N"))
+        .and_then(Object::as_reference)
+        .expect("appearance");
+    let mut stream = doc
+        .get_object(appearance)
+        .and_then(Object::as_stream)
+        .expect("stream")
+        .clone();
+    let _ = stream.decompress();
+    let ops = String::from_utf8_lossy(&stream.content).into_owned();
+    assert!(ops.contains("/TantouMultiply gs"), "{ops}");
+    assert!(
+        ops.contains("72 712 m 300 712 l 300 698 l 72 698 l h"),
+        "{ops}"
+    );
+}
+
+#[test]
+fn recolor_annotation_should_change_the_colour_of_a_saved_highlight() {
+    let first = apply_edits(&pdf(&pages(1)), &[highlight(0)]).expect("apply");
+    let id = page_annots(&load(&first), 0)[0];
+    let op = EditOp::RecolorAnnotation {
+        page_index: 0,
+        annotation: [id.0, u32::from(id.1)],
+        color: [0.2, 0.8, 0.4],
+    };
+    let out = apply_edits(&first, &[op]).expect("recolour");
+    let doc = load(&out);
+    assert_eq!(colour_of(&doc, id), vec![0.2, 0.8, 0.4]);
+}
+
+#[test]
+fn remove_annotation_should_take_the_highlight_off_the_page() {
+    let first = apply_edits(&pdf(&pages(1)), &[highlight(0)]).expect("apply");
+    let id = page_annots(&load(&first), 0)[0];
+    let op = EditOp::RemoveAnnotation {
+        page_index: 0,
+        annotation: [id.0, u32::from(id.1)],
+    };
+    let out = apply_edits(&first, &[op]).expect("remove");
+    assert!(page_annots(&load(&out), 0).is_empty());
+}
+
+#[test]
+fn annotation_ops_should_refuse_an_annotation_from_another_page() {
+    let first = apply_edits(&pdf(&pages(2)), &[highlight(0)]).expect("apply");
+    let id = page_annots(&load(&first), 0)[0];
+    let op = EditOp::RemoveAnnotation {
+        page_index: 1,
+        annotation: [id.0, u32::from(id.1)],
+    };
+    assert!(apply_edits(&first, &[op]).is_err());
+}
+
+#[test]
+fn highlight_op_should_parse_from_the_front_end_json() {
+    let json = r#"{"kind":"highlight","pageIndex":0,"quads":[[1,2,3,4,5,6,7,8]],"color":[1,1,0]}"#;
+    assert!(matches!(
+        serde_json::from_str::<EditOp>(json),
+        Ok(EditOp::Highlight(_))
+    ));
+    let json = r#"{"kind":"recolorAnnotation","pageIndex":0,"annotation":[12,0],"color":[1,1,0]}"#;
+    assert!(matches!(
+        serde_json::from_str::<EditOp>(json),
+        Ok(EditOp::RecolorAnnotation { .. })
+    ));
+}

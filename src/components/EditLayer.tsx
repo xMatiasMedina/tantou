@@ -220,12 +220,24 @@ function PageOverlay({ page, items }: { page: number; items: OverlayItem[] }) {
     // A new document means new page divs and a fresh host.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, page]);
+  // Highlights sit right over the page's image and under its text layer, multiplied over the
+  // page so the text stays dark, and never in the way of selecting text.
+  const marks = useMemo(() => {
+    const el = document.createElement("div");
+    el.className = "tantou-overlay tantou-highlights";
+    return el;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, page]);
 
   // Layout effect: the host must be in the page before child text boxes try to take focus.
   useLayoutEffect(() => {
     const attach = () => {
       const view = controller.pageView(page);
-      if (view && host.parentElement !== view.div) view.div.append(host);
+      if (!view) return;
+      if (host.parentElement !== view.div) view.div.append(host);
+      const canvas = view.div.querySelector(":scope > .canvasWrapper");
+      if (canvas && marks.previousElementSibling !== canvas) canvas.after(marks);
+      else if (!canvas && marks.parentElement !== view.div) view.div.prepend(marks);
     };
     attach();
     const bus = controller.eventBus;
@@ -234,8 +246,9 @@ function PageOverlay({ page, items }: { page: number; items: OverlayItem[] }) {
     return () => {
       events.forEach((name) => bus.off(name, attach));
       host.remove();
+      marks.remove();
     };
-  }, [host, page]);
+  }, [host, marks, page]);
 
   const view = controller.pageView(page);
   const base = pageBaseSize(page);
@@ -244,15 +257,34 @@ function PageOverlay({ page, items }: { page: number; items: OverlayItem[] }) {
   host.style.width = `${base.w * k}px`;
   host.style.height = `${base.h * k}px`;
   host.style.transform = overlayTransform(rotation, base.w * k, base.h * k);
+  marks.style.width = host.style.width;
+  marks.style.height = host.style.height;
+  marks.style.transform = host.style.transform;
 
-  return createPortal(
-    items.map((item) => {
-      const selected = selectedId === item.id;
-      if (item.kind === "text") return <TextBox key={item.id} item={item} k={k} selected={selected} />;
-      if (item.kind === "ink") return <InkBox key={item.id} item={item} k={k} selected={selected} />;
-      return <ImageBox key={item.id} item={item} k={k} selected={selected} />;
-    }),
-    host,
+  return (
+    <>
+      {createPortal(
+        items.map((item) =>
+          item.kind === "highlight"
+            ? Array.from({ length: item.rects.length / 4 }, (_, i) => {
+                const [x, y, w, h] = item.rects.slice(i * 4, i * 4 + 4);
+                return <div key={`${item.id}-${i}`} className="highlight-mark" style={{ left: x * k, top: y * k, width: w * k, height: h * k, background: item.color }} />;
+              })
+            : null,
+        ),
+        marks,
+      )}
+      {createPortal(
+        items.map((item) => {
+          const selected = selectedId === item.id;
+          if (item.kind === "text") return <TextBox key={item.id} item={item} k={k} selected={selected} />;
+          if (item.kind === "ink") return <InkBox key={item.id} item={item} k={k} selected={selected} />;
+          if (item.kind === "image") return <ImageBox key={item.id} item={item} k={k} selected={selected} />;
+          return null;
+        }),
+        host,
+      )}
+    </>
   );
 }
 

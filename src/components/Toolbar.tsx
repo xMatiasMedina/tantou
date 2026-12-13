@@ -2,6 +2,7 @@ import { Button, Divider, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, Me
 import {
   ArrowReset20Regular,
   ArrowRedo20Regular,
+  ArrowClockwise20Regular,
   ArrowRotateClockwise20Regular,
   ArrowRotateCounterclockwise20Regular,
   ArrowUndo20Regular,
@@ -28,7 +29,7 @@ import {
   ZoomOut20Regular,
 } from "@fluentui/react-icons";
 import { useEffect, useState, type ReactElement } from "react";
-import { closeToHub, controller, insertImage, openWithDialog, print, revealCurrent, revertToSaved, save, sign } from "../actions";
+import { closeToHub, controller, insertImage, openWithDialog, print, refreshDocument, revealCurrent, revertToSaved, save, sign } from "../actions";
 import { toggleAssistant, useAssistant } from "../ai/assistant";
 import { toggleFullscreen } from "../host";
 import { isDirty, useStore } from "../store";
@@ -107,6 +108,9 @@ export function Toolbar() {
         </Tip>
         <Tip label="Pages">
           <ToggleButton appearance="subtle" icon={<PanelLeft20Regular />} aria-label="Pages" checked={sidebarOpen} onClick={toggleSidebar} />
+        </Tip>
+        <Tip label="Refresh: reload the file from disk">
+          <Button appearance="subtle" icon={<ArrowClockwise20Regular />} aria-label="Refresh" onClick={() => void refreshDocument()} disabled={disabled} />
         </Tip>
         <span className="doc-name" title={doc?.path}>
           {doc?.name}

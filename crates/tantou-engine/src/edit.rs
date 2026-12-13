@@ -10,7 +10,7 @@ use crate::content::{self, StackBalance};
 use crate::error::structure;
 use crate::ops::{EditOp, ImageStamp, InkStamp, TextStamp};
 use crate::pagetree::{self, PageTree};
-use crate::{document, image, winansi, EngineError};
+use crate::{annot, document, image, winansi, EngineError};
 
 /// Largest coordinate or matrix entry accepted in a stamp.
 const MAX_COORDINATE: f64 = 1.0e7;
@@ -68,6 +68,25 @@ impl<'a> Editor<'a> {
                 degrees,
             } => self.rotate(*page_index, *degrees),
             EditOp::DeletePage { page_index } => self.delete_page(*page_index),
+            EditOp::Highlight(stamp) => {
+                let page = self.page_id(stamp.page_index)?;
+                annot::add_highlight(self.doc, page, stamp)
+            }
+            EditOp::RecolorAnnotation {
+                page_index,
+                annotation,
+                color,
+            } => {
+                let page = self.page_id(*page_index)?;
+                annot::recolor(self.doc, page, object_id(*annotation)?, *color)
+            }
+            EditOp::RemoveAnnotation {
+                page_index,
+                annotation,
+            } => {
+                let page = self.page_id(*page_index)?;
+                annot::remove(self.doc, page, object_id(*annotation)?)
+            }
         }
     }
 
@@ -413,6 +432,13 @@ fn page_resource_dict<'d>(
         .get_mut(key)
         .and_then(Object::as_dict_mut)
         .map_err(structure)
+}
+
+/// An object id from the front end's `[number, generation]`.
+fn object_id([number, generation]: [u32; 2]) -> Result<ObjectId, EngineError> {
+    let generation = u16::try_from(generation)
+        .map_err(|_| EngineError::InvalidStamp("bad annotation id".into()))?;
+    Ok((number, generation))
 }
 
 /// `prefix` followed by the smallest positive number not yet used as a key.

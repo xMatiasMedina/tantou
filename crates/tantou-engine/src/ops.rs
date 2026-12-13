@@ -33,6 +33,39 @@ pub enum EditOp {
         /// 0-based page index.
         page_index: u32,
     },
+    /// `{"kind":"highlight", ...HighlightStamp fields}`: a highlight annotation.
+    Highlight(HighlightStamp),
+    /// `{"kind":"recolorAnnotation","pageIndex":0,"annotation":[12,0],"color":[1,1,0]}`:
+    /// a new colour for a highlight annotation already on the page.
+    RecolorAnnotation {
+        /// 0-based page index of the page holding the annotation.
+        page_index: u32,
+        /// The annotation's object number and generation.
+        annotation: [u32; 2],
+        /// RGB components in 0..=1 (values outside are clamped).
+        color: [f64; 3],
+    },
+    /// `{"kind":"removeAnnotation","pageIndex":0,"annotation":[12,0]}`: takes an
+    /// annotation off the page.
+    RemoveAnnotation {
+        /// 0-based page index of the page holding the annotation.
+        page_index: u32,
+        /// The annotation's object number and generation.
+        annotation: [u32; 2],
+    },
+}
+
+/// Marked text, saved as a standard highlight annotation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HighlightStamp {
+    /// 0-based page index, against the document state when this op runs.
+    pub page_index: u32,
+    /// One quad per marked line, in user space, as in `/QuadPoints`:
+    /// upper-left, upper-right, lower-left, lower-right corner (`x y` each).
+    pub quads: Vec<[f64; 8]>,
+    /// RGB components in 0..=1 (values outside are clamped).
+    pub color: [f64; 3],
 }
 
 /// Text drawn with the built-in Helvetica font (WinAnsiEncoding).

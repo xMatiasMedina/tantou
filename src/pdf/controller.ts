@@ -248,6 +248,35 @@ export class DocumentController {
     return view ? { div: view.div, viewport: view.viewport } : null;
   }
 
+  /**
+   * Highlight annotations saved in the document under a point of page `index`, given in
+   * CSS pixels from the page's top-left corner as shown (zoom and view rotation included).
+   */
+  async savedHighlightsAt(index: number, x: number, y: number): Promise<{ id: string; color: [number, number, number] | null }[]> {
+    const view = this.viewer?.getPageView(index);
+    const page = view?.pdfPage;
+    if (!view || !page) return [];
+    const [px, py] = view.viewport.convertToPdfPoint(x, y);
+    const annotations = (await page.getAnnotations({ intent: "display" })) as {
+      id: string;
+      subtype: string;
+      rect: number[];
+      quadPoints?: ArrayLike<number> | null;
+      color?: ArrayLike<number> | null;
+    }[];
+    const inside = (xs: number[], ys: number[]) => px >= Math.min(...xs) && px <= Math.max(...xs) && py >= Math.min(...ys) && py <= Math.max(...ys);
+    return annotations
+      .filter((a) => a.subtype === "Highlight")
+      .filter((a) => {
+        const q = a.quadPoints ? Array.from(a.quadPoints) : [];
+        for (let i = 0; i + 8 <= q.length; i += 8) {
+          if (inside([q[i], q[i + 2], q[i + 4], q[i + 6]], [q[i + 1], q[i + 3], q[i + 5], q[i + 7]])) return true;
+        }
+        return !q.length && inside([a.rect[0], a.rect[2]], [a.rect[1], a.rect[3]]);
+      })
+      .map((a) => ({ id: a.id, color: a.color && a.color.length >= 3 ? [a.color[0], a.color[1], a.color[2]] : null }));
+  }
+
   find(query: string, findPrevious = false, again = false): void {
     this.query = query;
     this.eventBus.dispatch("find", {

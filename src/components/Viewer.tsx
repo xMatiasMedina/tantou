@@ -1,11 +1,13 @@
 import { Menu, MenuItem, MenuList, MenuPopover, type PositioningVirtualElement } from "@fluentui/react-components";
-import { Copy20Regular } from "@fluentui/react-icons";
+import { Copy20Regular, Highlight20Regular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
 import { addTextAt, controller, pageBaseSize } from "../actions";
 import { beginInk } from "../drawing";
 import { openExternal } from "../host";
 import { displayToBase } from "../pdf/geometry";
 import { useAssistant } from "../ai/assistant";
+import { hasSelectedText, highlightAt, highlightSelection, type HighlightTarget } from "../highlight";
+import { HighlightMenu } from "./HighlightMenu";
 import { useStore } from "../store";
 import { AssistantPanel } from "./AssistantPanel";
 import { DrawBar } from "./DrawBar";
@@ -29,7 +31,8 @@ export function Viewer() {
   const assistantOpen = useAssistant((s) => s.open);
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
-  const [copyMenu, setCopyMenu] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [copyMenu, setCopyMenu] = useState<{ x: number; y: number; text: string; canHighlight: boolean } | null>(null);
+  const [highlightMenu, setHighlightMenu] = useState<{ x: number; y: number; target: HighlightTarget } | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -93,12 +96,20 @@ export function Viewer() {
     addTextAt(index, x, y);
   };
 
+  // Selected text: Copy and Highlight. Otherwise, a highlight under the pointer: its colours.
   const onContextMenu = (e: React.MouseEvent) => {
+    const container = containerRef.current;
+    if (!container || (e.target as Element).closest(".tantou-overlay .item, input, textarea, [contenteditable]")) return;
     const selection = window.getSelection();
     const text = selection?.toString() ?? "";
-    if (!text.trim() || !containerRef.current?.contains(selection?.anchorNode ?? null)) return;
-    e.preventDefault();
-    setCopyMenu({ x: e.clientX, y: e.clientY, text });
+    if (text.trim() && container.contains(selection?.anchorNode ?? null)) {
+      e.preventDefault();
+      setCopyMenu({ x: e.clientX, y: e.clientY, text, canHighlight: hasSelectedText(container) });
+      return;
+    }
+    const { clientX: x, clientY: y } = e;
+    const from = e.target as Element;
+    void highlightAt(x, y, from).then((target) => target && setHighlightMenu({ x, y, target }));
   };
 
   return (
@@ -142,9 +153,15 @@ export function Viewer() {
             <MenuItem icon={<Copy20Regular />} secondaryContent="Ctrl+C" onClick={() => copyMenu && void navigator.clipboard.writeText(copyMenu.text)}>
               Copy
             </MenuItem>
+            {copyMenu?.canHighlight && (
+              <MenuItem icon={<Highlight20Regular />} onClick={() => containerRef.current && highlightSelection(containerRef.current)}>
+                Highlight
+              </MenuItem>
+            )}
           </MenuList>
         </MenuPopover>
       </Menu>
+      <HighlightMenu target={highlightMenu?.target ?? null} at={highlightMenu ? pointTarget(highlightMenu.x, highlightMenu.y) : undefined} onClose={() => setHighlightMenu(null)} />
     </div>
   );
 }

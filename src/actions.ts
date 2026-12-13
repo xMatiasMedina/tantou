@@ -129,6 +129,24 @@ export async function revertToSaved(): Promise<void> {
   await openPath(path, true);
 }
 
+/** Reads the focused document again from disk (changed by another app), keeping the view. */
+export async function refreshDocument(): Promise<void> {
+  const s = useStore.getState();
+  const path = s.doc?.path;
+  if (!path || s.busy) return;
+  if (isDirty(s)) {
+    const discard = await ask("Reload the file from disk? Your unsaved changes will be lost.", {
+      title: s.doc?.name ?? "Refresh",
+      kind: "warning",
+      okLabel: "Reload",
+      cancelLabel: "Cancel",
+    });
+    if (!discard) return;
+  }
+  setNextView(controller.captureView());
+  await openPath(path, true, true);
+}
+
 /** Open: the first picked PDF opens (or shows, if a document is open), the rest become tabs. */
 export async function openWithDialog(): Promise<void> {
   const [first, ...rest] = await host.pickPdfs();
@@ -191,6 +209,9 @@ async function pageOperation(label: string, ops: EditOp[]): Promise<void> {
     await show(bytes, true);
   });
 }
+
+/** Changes annotations saved in the document (a highlight's colour, removing one). */
+export const editAnnotations = (label: string, ops: EditOp[]) => pageOperation(label, ops);
 
 export const rotatePage = (pageIndex: number, degrees: number) => pageOperation("Rotating page…", [{ kind: "rotate", pageIndex, degrees }]);
 

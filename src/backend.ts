@@ -43,7 +43,11 @@ export type EditOp =
   | { kind: "image"; pageIndex: number; matrix: Matrix; png: string }
   | { kind: "ink"; pageIndex: number; matrix: Matrix; color: [number, number, number]; width: number; strokes: number[][] }
   | { kind: "rotate"; pageIndex: number; degrees: number }
-  | { kind: "deletePage"; pageIndex: number };
+  | { kind: "deletePage"; pageIndex: number }
+  /** Quads in user space, each: upper-left, upper-right, lower-left, lower-right corner. */
+  | { kind: "highlight"; pageIndex: number; quads: number[][]; color: [number, number, number] }
+  | { kind: "recolorAnnotation"; pageIndex: number; annotation: [number, number]; color: [number, number, number] }
+  | { kind: "removeAnnotation"; pageIndex: number; annotation: [number, number] };
 
 /** Where added pages go. */
 /** Where added pages go; `after` is a page number counted from 1. */

@@ -44,7 +44,22 @@ export interface InkItem {
   width: number;
 }
 
-export type OverlayItem = TextItem | ImageItem | InkItem;
+/** Marked text: one rectangle per marked line, saved as a PDF highlight annotation. */
+export interface HighlightItem {
+  id: string;
+  kind: "highlight";
+  page: number;
+  /** Box around every rectangle. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Flat x, y, w, h quadruples in base space (not relative to the box). */
+  rects: number[];
+  color: string;
+}
+
+export type OverlayItem = TextItem | ImageItem | InkItem | HighlightItem;
 export type Tool = "none" | "text" | "draw" | "erase";
 
 export interface Pen {

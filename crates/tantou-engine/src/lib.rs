@@ -10,6 +10,7 @@
 //! *including* any non-zero `/MediaBox` origin). `/Rotate` does not change
 //! user space, so the front end must fold the page rotation into the matrix.
 
+mod annot;
 mod append;
 mod content;
 mod document;
@@ -21,7 +22,7 @@ mod pagetree;
 mod winansi;
 
 pub use error::EngineError;
-pub use ops::{AppendSource, EditOp, ImageStamp, InkStamp, InsertAt, TextStamp};
+pub use ops::{AppendSource, EditOp, HighlightStamp, ImageStamp, InkStamp, InsertAt, TextStamp};
 
 /// Number of pages.
 ///

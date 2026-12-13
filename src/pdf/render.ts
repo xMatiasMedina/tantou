@@ -108,6 +108,16 @@ export async function buildEditOps(doc: PDFDocumentProxy, items: OverlayItem[]):
       ops.push({ kind: "image", pageIndex: item.page, matrix: imageMatrix(viewport, item.x, item.y, item.w, item.h), png: await pngBase64(item.src) });
       continue;
     }
+    if (item.kind === "highlight") {
+      // Each rectangle becomes a quad in user space: upper-left, upper-right, lower-left, lower-right.
+      const quads: number[][] = [];
+      for (let i = 0; i + 4 <= item.rects.length; i += 4) {
+        const [x, y, w, h] = item.rects.slice(i, i + 4);
+        quads.push([...viewport.convertToPdfPoint(x, y), ...viewport.convertToPdfPoint(x + w, y), ...viewport.convertToPdfPoint(x, y + h), ...viewport.convertToPdfPoint(x + w, y + h)]);
+      }
+      if (quads.length) ops.push({ kind: "highlight", pageIndex: item.page, quads, color: hexToRgb(item.color) });
+      continue;
+    }
     if (item.kind === "ink") {
       // Stroke space is base space shifted to the item's box: x right, y down, 1 unit = 1 pt.
       const matrix = frameToMatrix(viewport, [item.x, item.y], [item.x + 1, item.y], [item.x, item.y + 1]);
@@ -133,6 +143,15 @@ export async function buildEditOps(doc: PDFDocumentProxy, items: OverlayItem[]):
     }
   }
   return ops;
+}
+
+/** Marked text: the colour multiplied over the page, so the text stays dark. */
+function drawHighlight(ctx: CanvasRenderingContext2D, rects: number[], color: string, k: number): void {
+  ctx.save();
+  ctx.globalCompositeOperation = "multiply";
+  ctx.fillStyle = color;
+  for (let i = 0; i + 4 <= rects.length; i += 4) ctx.fillRect(rects[i] * k, rects[i + 1] * k, rects[i + 2] * k, rects[i + 3] * k);
+  ctx.restore();
 }
 
 function rotateQuarter(source: HTMLCanvasElement): HTMLCanvasElement {
@@ -170,6 +189,7 @@ export async function printDocument(doc: PDFDocumentProxy, items: OverlayItem[],
     for (const item of items.filter((it) => it.page === n - 1)) {
       if (item.kind === "text") drawText(ctx, textLines(item), item.fontSize, item.color, item.x, item.y, k);
       else if (item.kind === "ink") drawInk(ctx, item, k);
+      else if (item.kind === "highlight") drawHighlight(ctx, item.rects, item.color, k);
       else ctx.drawImage(await loadImage(item.src), item.x * k, item.y * k, item.w * k, item.h * k);
     }
     // Pages whose orientation differs from the first are turned to fill the same sheet.

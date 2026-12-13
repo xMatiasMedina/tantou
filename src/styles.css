@@ -609,6 +609,16 @@ textarea,
   pointer-events: none;
 }
 
+/* Under the text layer (see EditLayer), multiplied over the page like a highlighter. */
+.tantou-highlights {
+  z-index: auto;
+  mix-blend-mode: multiply;
+}
+
+.highlight-mark {
+  position: absolute;
+}
+
 .tantou-overlay .item {
   position: absolute;
   pointer-events: auto;
@@ -1723,3 +1733,73 @@ textarea,
 .resize-handle.ne { right: -8px; top: -8px; cursor: nesw-resize; }
 .resize-handle.sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
 .resize-handle.se { right: -8px; bottom: -8px; cursor: nwse-resize; }
+
+/* Right-click on a highlight. */
+.highlight-menu {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.highlight-menu-title {
+  font-size: 12px;
+  color: var(--colorNeutralForeground3);
+}
+
+.highlight-swatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hl-swatch {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 50%;
+  color: #222;
+  cursor: pointer;
+}
+
+.hl-swatch:hover {
+  transform: scale(1.12);
+}
+
+.hl-swatch.on {
+  box-shadow: 0 0 0 2px var(--colorNeutralBackground1), 0 0 0 4px var(--colorBrandStroke1);
+}
+
+.hl-swatch.editing {
+  border-style: dashed;
+}
+
+.hl-swatch.hl-custom {
+  background: conic-gradient(#ff4d4d, #ffe500, #5cf07a, #4dc8ff, #8a6bff, #ff5ccf, #ff4d4d);
+  color: #fff;
+}
+
+.hl-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--colorNeutralStroke2);
+}
+
+.highlight-menu-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.offscreen-input {
+  position: fixed;
+  left: -100px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
