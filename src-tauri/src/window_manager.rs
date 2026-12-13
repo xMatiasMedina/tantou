@@ -122,6 +122,7 @@ pub fn create_window(app: &AppHandle, file: Option<PathBuf>) -> tauri::Result<We
             }
         })?;
     }
+    tint_icon(app, &window, tint);
     window.show()?;
     Ok(window)
 }
@@ -217,6 +218,19 @@ fn route_files(app: &AppHandle, files: Vec<PathBuf>) {
     if let Some(label) = target {
         app.state::<LastRoute>().set(&label);
     }
+}
+
+/// Gives the window's own icon (taskbar, title bar, Alt+Tab) the accent colour, like
+/// the logo on the hub. The installed icon (Start menu, shortcuts) stays as it is.
+fn tint_icon(app: &AppHandle, window: &WebviewWindow, tint: Option<[u8; 3]>) {
+    let degrees = crate::icon_tint::rotation(tint);
+    let Some(icon) = app.default_window_icon() else { return };
+    if degrees.abs() < 1.5 {
+        return;
+    }
+    let mut rgba = icon.rgba().to_vec();
+    crate::icon_tint::recolour(&mut rgba, degrees);
+    report(window.set_icon(tauri::image::Image::new_owned(rgba, icon.width(), icon.height())));
 }
 
 /// A window showing the hub with nothing queued for it.

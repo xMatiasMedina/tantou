@@ -3,6 +3,7 @@
 //! Layers: `commands` (IPC facade) → `session` / `recents` (state and
 //! persistence) → `tantou_engine` (PDF writing) and `platform` (Windows shell).
 
+mod icon_tint;
 mod ai;
 mod commands;
 mod error;
