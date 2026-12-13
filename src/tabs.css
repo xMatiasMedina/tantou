@@ -177,9 +177,22 @@
   outline: 1px solid rgb(255 255 255 / 8%);
 }
 
-/* The focused pane is marked, the others stay just as visible. */
+/* The focused pane is marked on its top and sides, the others stay just as visible.
+   The mark fades out at the bottom, where the pages run under the tab bar. */
 .split-grid .split-pane.focused {
-  outline: 2px solid var(--accent);
+  outline-color: transparent;
+}
+
+.split-grid .split-pane.focused::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border: 2px solid var(--accent);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  pointer-events: none;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 72px), transparent calc(100% - 20px));
 }
 
 .split-pane.drop {
@@ -326,12 +339,26 @@ body.pointer-dragging * {
   transform: none;
 }
 
-/* Same slanted /‾\\ shape as the fused tab, so the focused part fills its sloped end. */
+/* The focused part of a fused tab is lit like an active tab across its whole side:
+   from the group's sloped end up to the | (a middle part spans bar to bar). */
 .tab.fused.active::before {
-  background: rgb(255 255 255 / 12%);
-  border-radius: 9px 9px 0 0;
-  transform: perspective(10px) rotateX(1.6deg);
-  transform-origin: bottom;
+  inset: 0;
+  border-radius: 0;
+  background: rgb(62 54 54 / 94%);
+  box-shadow: inset 0 2px 0 var(--accent);
+  transform: none;
+}
+
+.tab-group > .tab.fused.active:first-child::before {
+  left: -10px;
+  border-top-left-radius: 9px;
+  clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.tab-group > .tab.fused.active:last-child::before {
+  right: -10px;
+  border-top-right-radius: 9px;
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 100%, 0 100%);
 }
 
 .tab.fused-next::after {
