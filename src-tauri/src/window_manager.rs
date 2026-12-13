@@ -229,6 +229,21 @@ fn route_files(app: &AppHandle, files: Vec<PathBuf>) {
     }
 }
 
+/// The app icon drawn at `size` x `size`, its hues turned by `degrees`: from the
+/// installed icon's own frame for that size when it has one, so it fills the square
+/// like the other taskbar icons.
+#[cfg(windows)]
+fn icon_at(size: u32, degrees: f32) -> Option<Vec<u8>> {
+    let (png, width) = crate::icon_tint::ico_frame(include_bytes!("../icons/icon.ico"), size)?;
+    let image = tauri::image::Image::from_bytes(png).ok()?;
+    let mut rgba = image.rgba().to_vec();
+    if width != size {
+        rgba = crate::icon_tint::shrink(&rgba, width, size);
+    }
+    crate::icon_tint::recolour(&mut rgba, degrees);
+    Some(rgba)
+}
+
 /// The taskbar identity of windows whose icon is recoloured (see `set_window_app_id`).
 #[cfg(windows)]
 const TINTED_APP_ID: &str = "com.xmatiasmedina.tantou.accent";
@@ -241,19 +256,11 @@ fn tint_icon(window: &WebviewWindow, tint: Option<[u8; 3]>) {
         // The accent is the logo's own red: the installed icon already matches.
         return;
     }
-    // The 256 px icon, so the taskbar's 48 px (at 150%) is shrunk from it, never blown up.
-    let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128@2x.png"))
-    else {
-        return;
-    };
-    let mut rgba = icon.rgba().to_vec();
-    crate::icon_tint::recolour(&mut rgba, degrees);
     #[cfg(windows)]
     {
         let relaunch = std::env::current_exe()
             .map(|exe| format!("\"{}\"", exe.display()))
             .unwrap_or_default();
-        let size = icon.width();
         let target = window.clone();
         // The window's property store is COM: work on the UI thread, where COM is set up.
         report(window.run_on_main_thread(move || {
@@ -263,7 +270,7 @@ fn tint_icon(window: &WebviewWindow, tint: Option<[u8; 3]>) {
                 {
                     eprintln!("tantou: taskbar identity: {err}");
                 }
-                crate::platform::set_window_icons(hwnd, &rgba, size);
+                crate::platform::set_window_icons(hwnd, |size| icon_at(size, degrees));
             }
         }));
     }

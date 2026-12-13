@@ -140,23 +140,22 @@ mod imp {
         .or_else(|| accent_palette()?.get(4).copied())
     }
 
-    /// Gives the window its icons from a square RGBA image (`from` pixels a side), each
-    /// shrunk to the exact size Windows uses at the window's DPI: the big one for the
-    /// taskbar and Alt+Tab, the small one for the title bar.
-    pub fn set_window_icons(hwnd: HWND, rgba: &[u8], from: u32) {
+    /// Gives the window its icons at the exact sizes Windows uses at the window's DPI:
+    /// the big one for the taskbar and Alt+Tab, the small one for the title bar.
+    /// `image(size)` draws the icon as `size` x `size` RGBA.
+    pub fn set_window_icons(hwnd: HWND, image: impl Fn(u32) -> Option<Vec<u8>>) {
         use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
         use windows::Win32::UI::WindowsAndMessaging::{
             CreateIcon, ICON_BIG, ICON_SMALL, SM_CXICON, SM_CXSMICON, SendMessageW, WM_SETICON,
         };
-        if rgba.len() != (from * from * 4) as usize {
-            return;
-        }
         // SAFETY: plain queries on a live window handle.
         let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
         for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
             // SAFETY: as above.
             let size = unsafe { GetSystemMetricsForDpi(metric, dpi) }.clamp(16, 256) as u32;
-            let pixels = crate::icon_tint::shrink(rgba, from, size);
+            let Some(pixels) = image(size).filter(|p| p.len() == (size * size * 4) as usize) else {
+                continue;
+            };
             let bgra: Vec<u8> = pixels
                 .as_chunks::<4>()
                 .0

@@ -31,6 +31,32 @@ pub fn recolour(rgba: &mut [u8], degrees: f32) {
     }
 }
 
+/// The PNG image stored in an `.ico` for `size`: the exact frame if there is one (the
+/// small frames are drawn for their size, filling the square), else the smallest larger
+/// frame, to be shrunk. Returns the PNG bytes and that frame's width.
+pub fn ico_frame(ico: &[u8], size: u32) -> Option<(&[u8], u32)> {
+    let count = usize::from(u16::from_le_bytes(ico.get(4..6)?.try_into().ok()?));
+    let mut best: Option<(&[u8], u32)> = None;
+    for i in 0..count {
+        let entry = ico.get(6 + 16 * i..22 + 16 * i)?;
+        let width = if entry[0] == 0 {
+            256
+        } else {
+            u32::from(entry[0])
+        };
+        let len = u32::from_le_bytes(entry[8..12].try_into().ok()?) as usize;
+        let offset = u32::from_le_bytes(entry[12..16].try_into().ok()?) as usize;
+        let data = ico.get(offset..offset + len)?;
+        if !data.starts_with(b"\x89PNG") || width < size {
+            continue;
+        }
+        if best.is_none_or(|(_, w)| width < w) {
+            best = Some((data, width));
+        }
+    }
+    best
+}
+
 /// Shrinks a square RGBA image to `size` x `size`, averaging each source area (with
 /// alpha weighting, so transparent pixels don't darken the edges).
 pub fn shrink(rgba: &[u8], from: u32, size: u32) -> Vec<u8> {
@@ -126,6 +152,23 @@ mod tests {
         let mut pixel = [200, 0, 0, 255];
         recolour(&mut pixel, 240.0);
         assert_eq!(pixel, [0, 0, 200, 255]);
+    }
+
+    const ICON: &[u8] = include_bytes!("../icons/icon.ico");
+
+    #[test]
+    fn ico_frame_should_pick_the_exact_size() {
+        assert_eq!(ico_frame(ICON, 48).map(|(_, w)| w), Some(48));
+    }
+
+    #[test]
+    fn ico_frame_should_fall_back_to_the_next_larger_frame() {
+        assert_eq!(ico_frame(ICON, 36).map(|(_, w)| w), Some(40));
+    }
+
+    #[test]
+    fn ico_frame_should_give_nothing_above_the_largest_frame() {
+        assert!(ico_frame(ICON, 300).is_none());
     }
 
     #[test]
