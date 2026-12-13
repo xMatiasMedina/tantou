@@ -140,6 +140,8 @@
 }
 
 .tab-add {
+  backdrop-filter: blur(14px);
+  box-shadow: 0 -2px 12px rgb(0 0 0 / 35%);
   display: grid;
   place-items: center;
   flex: none;
@@ -149,12 +151,12 @@
   padding: 0;
   border: 0;
   border-radius: 8px;
-  background: transparent;
-  color: rgb(255 255 255 / 80%);
+  background: rgb(28 24 24 / 82%);
+  color: rgb(255 255 255 / 85%);
 }
 
 .tab-add:hover {
-  background: rgb(255 255 255 / 10%);
+  background: rgb(62 54 54 / 94%);
   color: #fff;
 }
 
@@ -213,19 +215,42 @@
   font-size: 11px;
   color: rgb(255 255 255 / 70%);
   background: rgb(0 0 0 / 35%);
+  cursor: grab;
+  z-index: 2;
+}
+
+.split-head-name {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: grab;
-  z-index: 2;
 }
 
 .split-pane.focused .split-head {
   color: #fff;
 }
 
-.split-pane.has-head > .viewer-scroll {
-  top: 24px;
+/* The pane's name slides down only while the pointer is over the top edge of the pane. */
+.split-head {
+  background: rgb(28 24 24 / 82%);
+  backdrop-filter: blur(14px);
+  opacity: 0;
+  transform: translateY(-100%);
+  transition: transform 160ms ease, opacity 160ms ease;
+}
+
+/* While the header is up out of sight, this strip keeps the pane's top edge hoverable. */
+.split-head::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 24px;
+}
+
+.split-head:hover,
+.split-pane.drop .split-head {
+  opacity: 1;
+  transform: none;
 }
 
 .split-error {
@@ -278,3 +303,16 @@ body.pointer-dragging * {
   cursor: grabbing !important;
   user-select: none !important;
 }
+
+/* Hidden below the window until the pointer nears the bottom edge. */
+.tabbar {
+  transform: translateY(100%);
+  opacity: 0;
+  transition: transform 180ms ease, opacity 180ms ease;
+}
+
+.tabbar.shown {
+  transform: none;
+  opacity: 1;
+}
+

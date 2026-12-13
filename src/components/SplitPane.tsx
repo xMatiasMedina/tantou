@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { backend, errorMessage } from "../backend";
 import { openPdf } from "../pdf/pdfjs";
 import type { Tab } from "../tabs";
+import { recallView, rememberView } from "../viewMemory";
 
 /** A read-only view of a tab in split view: scrolls and zooms on its own; a click focuses it. */
 export function SplitPane({ tab }: { tab: Tab }) {
@@ -21,8 +22,26 @@ export function SplitPane({ tab }: { tab: Tab }) {
     const linkService = new PDFLinkService({ eventBus });
     const viewer = new PDFViewer({ container, viewer: viewerEl, eventBus, linkService, textLayerMode: 1, annotationMode: AnnotationMode.ENABLE, annotationEditorMode: -1 });
     linkService.setViewer(viewer);
+    const capture = () =>
+      viewer.pdfDocument &&
+      rememberView(tab.path, {
+        scaleValue: String(viewer.currentScaleValue),
+        rotation: viewer.pagesRotation,
+        scrollTop: container.scrollTop,
+        scrollLeft: container.scrollLeft,
+      });
     eventBus.on("pagesinit", () => {
-      viewer.currentScaleValue = "page-width";
+      const saved = recallView(tab.path);
+      viewer.currentScaleValue = saved?.scaleValue ?? "page-width";
+      if (saved) {
+        viewer.pagesRotation = saved.rotation;
+        requestAnimationFrame(() => {
+          container.scrollTop = saved.scrollTop;
+          container.scrollLeft = saved.scrollLeft;
+        });
+      }
+      eventBus.on("scalechanging", capture);
+      container.addEventListener("scroll", capture, { passive: true });
     });
     const resize = new ResizeObserver(() => {
       if (viewer.pdfDocument && container.clientWidth) viewer.currentScaleValue = viewer.currentScaleValue || "page-width";
@@ -46,6 +65,7 @@ export function SplitPane({ tab }: { tab: Tab }) {
       .catch((e) => !disposed && setError(errorMessage(e)));
     return () => {
       disposed = true;
+      container.removeEventListener("scroll", capture);
       resize.disconnect();
       container.removeEventListener("wheel", onWheel);
       viewer.setDocument(null as never);

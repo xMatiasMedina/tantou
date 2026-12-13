@@ -13,6 +13,8 @@ export function startPointerDrag(
   const sx = e.clientX;
   const sy = e.clientY;
   let dragging = false;
+  const noNativeDrag = (d: DragEvent) => d.preventDefault();
+  window.addEventListener("dragstart", noNativeDrag, true);
   const over = (x: number, y: number) =>
     (document.elementFromPoint(x, y)?.closest(`[${attr}]`) as HTMLElement | null)?.getAttribute(attr) ?? null;
   const move = (ev: PointerEvent) => {
@@ -25,6 +27,8 @@ export function startPointerDrag(
   const up = (ev: PointerEvent) => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    window.removeEventListener("dragstart", noNativeDrag, true);
     document.body.classList.remove("pointer-dragging");
     onHover(null);
     if (!dragging) return;
@@ -40,4 +44,5 @@ export function startPointerDrag(
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
 }

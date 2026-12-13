@@ -80,6 +80,11 @@ export function startTileDrag(event: React.PointerEvent, label: string, onDrop: 
   const startY = event.clientY;
   let ghost: HTMLDivElement | null = null;
   let over: HTMLElement | null = null;
+  // Windows' own drag (of the thumbnail or selected text) would swallow the pointer
+  // events and leave the drag stuck, so it never starts while a tile is held.
+  const noNativeDrag = (d: DragEvent) => d.preventDefault();
+  window.addEventListener("dragstart", noNativeDrag, true);
+  window.getSelection()?.removeAllRanges();
 
   const targetAt = (x: number, y: number): HTMLElement | null => {
     const hit = document.elementFromPoint(x, y);
@@ -106,6 +111,7 @@ export function startTileDrag(event: React.PointerEvent, label: string, onDrop: 
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", end);
     window.removeEventListener("pointercancel", end);
+    window.removeEventListener("dragstart", noNativeDrag, true);
     if (!ghost) return;
     ghost.remove();
     document.body.classList.remove("tile-dragging");
@@ -113,7 +119,7 @@ export function startTileDrag(event: React.PointerEvent, label: string, onDrop: 
     // The click that follows a drag must not open the PDF.
     const swallow = (c: MouseEvent) => c.stopPropagation();
     window.addEventListener("click", swallow, { capture: true, once: true });
-    setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+    setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 80);
     const target = e.type === "pointerup" ? targetAt(e.clientX, e.clientY) : null;
     if (target) onDrop(target.dataset.drop === "recent" ? null : (target.dataset.drop ?? null));
   };

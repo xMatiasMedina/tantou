@@ -5,7 +5,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { InvalidPDFException } from "pdfjs-dist";
 import { backend, errorMessage, type EditOp, type PagePosition, type PageRange } from "./backend";
 import * as host from "./host";
-import { DocumentController, OpenCancelled, type FindStatus } from "./pdf/controller";
+import { DocumentController, OpenCancelled, type FindStatus, type ViewState } from "./pdf/controller";
 import { displayToBase, LINE_HEIGHT } from "./pdf/geometry";
 import { buildEditOps, printDocument, thumbnailDataUrl } from "./pdf/render";
 import { isDirty, newId, pendingItems, useStore } from "./store";
@@ -46,9 +46,18 @@ export const controller = new DocumentController({
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 /** Loads bytes into the viewer and waits until its pages exist. */
+/** The view the next opened document starts with (a tab coming back keeps its zoom and scroll). */
+let nextView: ViewState | undefined;
+
+export function setNextView(view: ViewState | undefined): void {
+  nextView = view;
+}
+
 async function show(bytes: Uint8Array, keepView = false): Promise<void> {
   const ready = new Promise<void>((resolve) => (resolveReady = resolve));
-  await controller.load(bytes, keepView ? controller.captureView() : undefined);
+  const start = keepView ? controller.captureView() : nextView;
+  nextView = undefined;
+  await controller.load(bytes, start);
   await ready;
 }
 

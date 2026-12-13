@@ -5,7 +5,8 @@
 // once: the focused one in the editable pane, the rest in read-only panes that
 // scroll on their own. Clicking a read-only pane makes it the focused tab.
 import { create } from "zustand";
-import { controller, openPath, save } from "./actions";
+import { controller, openPath, save, setNextView } from "./actions";
+import { recallView, rememberView } from "./viewMemory";
 import { backend, type DocumentInfo } from "./backend";
 import { isDirty, useStore } from "./store";
 import { askUnsaved } from "./ui-bridge";
@@ -66,26 +67,6 @@ function closedToHub(): void {
   useTabs.setState({ tabs: [], activeId: null, split: [] });
 }
 
-/** Where each tab was scrolled to and its zoom, so switching back lands in the same place. */
-const views = new Map<string, { scale: string; top: number; left: number }>();
-
-function rememberView(id: string | null): void {
-  const v = controller.pdfViewer;
-  if (!id || !v) return;
-  views.set(id, { scale: String(v.currentScaleValue), top: v.container.scrollTop, left: v.container.scrollLeft });
-}
-
-function restoreView(id: string): void {
-  const v = controller.pdfViewer;
-  const saved = views.get(id);
-  if (!v || !saved) return;
-  v.currentScaleValue = saved.scale;
-  requestAnimationFrame(() => {
-    v.container.scrollTop = saved.top;
-    v.container.scrollLeft = saved.left;
-  });
-}
-
 {
   const store = useStore.getState();
   const showViewer = store.showViewer;
@@ -112,9 +93,11 @@ export async function focusTab(id: string): Promise<void> {
   const { activeId } = useTabs.getState();
   const tab = byId(id);
   if (!tab || id === activeId) return;
-  rememberView(activeId);
+  const current = byId(activeId);
+  if (current) rememberView(current.path, controller.captureView());
+  setNextView(recallView(tab.path));
   await openPath(tab.path, false, true);
-  if (useTabs.getState().activeId === id) restoreView(id);
+  setNextView(undefined);
 }
 
 /** Closes a tab; the last one never closes (the window always shows a document). */

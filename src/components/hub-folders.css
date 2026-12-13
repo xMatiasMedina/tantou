@@ -94,6 +94,7 @@
 
 /* Dragging a PDF tile: a label follows the pointer and the target under it lights up. */
 .tile-drag-ghost {
+  pointer-events: none;
   position: fixed;
   left: 0;
   top: 0;

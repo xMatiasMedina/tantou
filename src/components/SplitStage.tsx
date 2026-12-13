@@ -35,7 +35,7 @@ export function SplitStage({ children }: { children: ReactNode }) {
           startPointerDrag(e, id, "data-pane-id", swapPanes, setDropOn);
         }}
       >
-        {tab?.name}
+        <span className="split-head-name">{tab?.name}</span>
       </div>
     );
   };

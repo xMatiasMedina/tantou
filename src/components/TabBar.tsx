@@ -1,7 +1,7 @@
 import { startPointerDrag } from "../pointerDrag";
 import { Menu, MenuItem, MenuList, MenuPopover, Tooltip, type PositioningVirtualElement } from "@fluentui/react-components";
 import { Add20Regular, Dismiss12Regular, Dismiss20Regular, Pin20Regular, PinOff20Regular, SplitVertical20Regular } from "@fluentui/react-icons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { openWithDialog } from "../actions";
 import { isDirty, useStore } from "../store";
 import { addToSplit, closeTab, focusTab, MAX_SPLIT, moveTab, removeFromSplit, togglePin, useTabs, type Tab } from "../tabs";
@@ -22,6 +22,18 @@ export function TabBar() {
   const [menu, setMenu] = useState<{ x: number; y: number; tab: Tab } | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const single = tabs.length < 2;
+  // The bar slides away until the pointer comes near the bottom edge of the window.
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const near = (e: PointerEvent) => setShown(e.clientY > window.innerHeight - 64);
+    const left = () => setShown(false);
+    window.addEventListener("pointermove", near);
+    document.documentElement.addEventListener("pointerleave", left);
+    return () => {
+      window.removeEventListener("pointermove", near);
+      document.documentElement.removeEventListener("pointerleave", left);
+    };
+  }, []);
 
   const dragProps = (tab: Tab) => ({
     "data-tab-id": tab.id,
@@ -40,7 +52,7 @@ export function TabBar() {
   const splitFull = (split.length || 1) >= MAX_SPLIT;
 
   return (
-    <nav className="tabbar" aria-label="Open documents">
+    <nav className={`tabbar${shown || menu || dropOn ? " shown" : ""}`} aria-label="Open documents">
       <div className="tabbar-strip" role="tablist">
         {pinned.map((tab) => (
           <Tooltip
