@@ -154,22 +154,32 @@ function TextBox({ item, k, selected }: { item: TextItem; k: number; selected: b
 function ImageBox({ item, k, selected }: { item: ImageItem; k: number; selected: boolean }) {
   const startMove = useDrag(item, k, (dx, dy) => ({ x: item.x + dx, y: item.y + dy }));
   const aspect = item.w / item.h;
-  const startResize = useDrag(item, k, (dx) => {
-    const w = Math.max(16, item.w + dx);
-    return { w, h: w / aspect };
-  });
+  // A corner handle resizes towards its corner, keeping the proportions and the opposite corner in place.
+  const resizeFrom = (sx: 1 | -1, sy: 1 | -1) => (dx: number, dy: number) => {
+    const grow = Math.abs(dx) >= Math.abs(dy * aspect) ? sx * dx : sy * dy * aspect;
+    const w = Math.max(16, item.w + grow);
+    const h = w / aspect;
+    return { w, h, x: sx < 0 ? item.x + item.w - w : item.x, y: sy < 0 ? item.y + item.h - h : item.y };
+  };
+  const startNw = useDrag(item, k, resizeFrom(-1, -1));
+  const startNe = useDrag(item, k, resizeFrom(1, -1));
+  const startSw = useDrag(item, k, resizeFrom(-1, 1));
+  const startSe = useDrag(item, k, resizeFrom(1, 1));
   return (
     <div
       className={`item image-item${selected ? " selected" : ""}`}
       style={{ left: item.x * k, top: item.y * k, width: item.w * k, height: item.h * k }}
       onPointerDown={startMove}
       tabIndex={0}
-      aria-label="Signature"
+      aria-label="Image"
     >
       <img src={item.src} alt="" draggable={false} />
       {selected && (
         <>
-          <div className="resize-handle" onPointerDown={startResize} title="Drag to resize" />
+          <div className="resize-handle nw" onPointerDown={startNw} title="Drag to resize" />
+          <div className="resize-handle ne" onPointerDown={startNe} title="Drag to resize" />
+          <div className="resize-handle sw" onPointerDown={startSw} title="Drag to resize" />
+          <div className="resize-handle se" onPointerDown={startSe} title="Drag to resize" />
           <ItemBar item={item} below={item.y * k < 48} />
         </>
       )}

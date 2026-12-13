@@ -3,7 +3,8 @@
 import { create } from "zustand";
 
 export type UnsavedChoice = "save" | "discard" | "cancel";
-export type PagePosition = "start" | "end";
+/** Where added pages go; `after` is a page number counted from 1. */
+export type PagePosition = "start" | "end" | { after: number };
 /** What the Add pages pop-up can answer: where the file's pages go, or one blank page at the end. */
 export type AddPagesChoice = PagePosition | "blank";
 export type ToastIntent = "success" | "error" | "info";

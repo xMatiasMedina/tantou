@@ -21,13 +21,14 @@ import {
   Search20Regular,
   Settings20Regular,
   Signature20Regular,
+  Image20Regular,
   Sparkle20Regular,
   TextAddT20Regular,
   ZoomIn20Regular,
   ZoomOut20Regular,
 } from "@fluentui/react-icons";
 import { useEffect, useState, type ReactElement } from "react";
-import { closeToHub, controller, openWithDialog, print, revealCurrent, revertToSaved, save, sign } from "../actions";
+import { closeToHub, controller, insertImage, openWithDialog, print, revealCurrent, revertToSaved, save, sign } from "../actions";
 import { toggleAssistant, useAssistant } from "../ai/assistant";
 import { toggleFullscreen } from "../host";
 import { isDirty, useStore } from "../store";
@@ -162,6 +163,11 @@ export function Toolbar() {
           <ToggleButton appearance="subtle" icon={<InkingTool20Regular />} checked={drawing} onClick={() => setTool(drawing ? "none" : "draw")} disabled={disabled}>
             <span className="tb-label">Draw</span>
           </ToggleButton>
+        </Tip>
+        <Tip label="Insert a PNG or JPEG image; click it to move or resize">
+          <Button appearance="subtle" icon={<Image20Regular />} onClick={() => void insertImage()} disabled={disabled}>
+            <span className="tb-label">Image</span>
+          </Button>
         </Tip>
         <Tip label="Add a signature">
           <Button appearance="subtle" icon={<Signature20Regular />} onClick={() => void sign()} disabled={disabled}>

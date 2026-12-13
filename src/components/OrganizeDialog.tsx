@@ -31,6 +31,7 @@ import type { PageRange } from "../backend";
 import { renderPage } from "../pdf/render";
 import { useStore } from "../store";
 import { useBridge } from "../ui-bridge";
+import { AfterPage } from "./AfterPage";
 
 type Side = "add" | "remove";
 type RemoveMode = "pages" | "split";
@@ -219,6 +220,11 @@ export function OrganizeDialog() {
                 <CompoundButton icon={<DocumentOnePageAdd20Regular />} secondaryContent="One empty page, the same size as the last page" onClick={() => run(() => addBlankPage("end"))}>
                   Blank page at the end
                 </CompoundButton>
+                <AfterPage
+                  pages={controller.document?.numPages ?? 1}
+                  onFiles={(page) => run(() => addPagesFromFiles({ after: page }))}
+                  onBlank={(page) => run(() => addBlankPage({ after: page }))}
+                />
               </div>
             )}
 

@@ -18,6 +18,8 @@ import {
 } from "@fluentui/react-components";
 import { DocumentArrowDown20Regular, DocumentArrowUp20Regular, DocumentOnePageAdd20Regular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
+import { controller } from "../actions";
+import { AfterPage } from "./AfterPage";
 import { useStore } from "../store";
 import { useBridge, type AddPagesChoice } from "../ui-bridge";
 
@@ -120,6 +122,11 @@ export function PagePositionDialog() {
               <CompoundButton icon={<DocumentArrowUp20Regular />} secondaryContent={`${fromFile}, before the first page`} onClick={() => finish("start")}>
                 At the start
               </CompoundButton>
+              <AfterPage
+                pages={controller.document?.numPages ?? 1}
+                filesLabel={count === 0 ? "Choose files" : "Add them here"}
+                onFiles={(page) => finish({ after: page })}
+              />
               {count === 0 && (
                 <CompoundButton icon={<DocumentOnePageAdd20Regular />} secondaryContent="One empty page, the same size as the last page" onClick={() => finish("blank")}>
                   Blank page at the end

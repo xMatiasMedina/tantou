@@ -681,8 +681,6 @@ textarea,
 
 .resize-handle {
   position: absolute;
-  right: -8px;
-  bottom: -8px;
   width: 12px;
   height: 12px;
   border: 1.5px solid var(--accent-page);
@@ -949,6 +947,17 @@ textarea,
   flex-direction: column;
   gap: 8px;
   margin: 4px 0 12px;
+}
+
+.after-page-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.after-page-input {
+  width: 88px;
 }
 
 .position-choices .fui-CompoundButton {
@@ -1699,3 +1708,8 @@ textarea,
   background-color: #2c2c2c;
   border: 1px solid var(--flyout-stroke);
 }
+
+.resize-handle.nw { left: -8px; top: -8px; cursor: nwse-resize; }
+.resize-handle.ne { right: -8px; top: -8px; cursor: nesw-resize; }
+.resize-handle.sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.resize-handle.se { right: -8px; bottom: -8px; cursor: nwse-resize; }

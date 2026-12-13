@@ -206,7 +206,7 @@ export async function addPagesFromFiles(at: PagePosition): Promise<void> {
 
 async function insertFiles(files: string[], at: PagePosition): Promise<void> {
   const added = await insertPages("Adding pages…", at, () => backend.appendFiles(files, at));
-  if (added) notify.success(`Added ${added === 1 ? "1 page" : `${added} pages`} at the ${at}`);
+  if (added) notify.success(`Added ${added === 1 ? "1 page" : `${added} pages`} ${describePosition(at)}`);
 }
 
 /** Removes pages (0-based indexes) as one unsaved change; at least one page must stay. */
@@ -245,8 +245,12 @@ export async function splitDocument(parts: PageRange[]): Promise<void> {
 export async function addBlankPage(at: PagePosition = "end"): Promise<number> {
   if (!controller.document) return 0;
   const added = await insertPages("Adding a blank page…", at, () => backend.addBlankPage(at));
-  if (added) notify.success(`Added a blank page at the ${at}`);
+  if (added) notify.success(`Added a blank page ${describePosition(at)}`);
   return added;
+}
+
+function describePosition(at: PagePosition): string {
+  return typeof at === "object" ? `after page ${at.after}` : `at the ${at}`;
 }
 
 /** Runs a page insertion and shows the result; resolves to the number of pages added. */
@@ -261,13 +265,14 @@ async function insertPages(label: string, at: PagePosition, run: () => Promise<U
     // Pages added in front move every pending text box, signature and drawing down.
     onNextPages = (count) => {
       if (at === "start") useStore.getState().shiftPages(count - before);
+      else if (typeof at === "object") useStore.getState().shiftPages(count - before, at.after);
     };
     await show(bytes, true);
     // Jump only once page sizes are final and the restored scroll position has been applied.
     await controller.pagesReady();
     await nextFrame();
     const count = controller.document?.numPages ?? before;
-    controller.goToPage(at === "start" ? 1 : before + 1);
+    controller.goToPage(at === "start" ? 1 : typeof at === "object" ? Math.min(at.after, before) + 1 : before + 1);
     return count - before;
   });
   return added ?? 0;
@@ -301,6 +306,47 @@ export function addTextAt(pageIndex: number, x: number, y: number): void {
 export async function sign(): Promise<void> {
   const signature = await askSignature();
   if (!signature) return;
+  placeImage(signature.src, signature.aspect);
+}
+
+/** Picks a PNG or JPEG and places it on the current page as a pending edit. */
+export async function insertImage(): Promise<void> {
+  const file = await pickImageFile();
+  if (!file) return;
+  try {
+    const { src, aspect } = await imageToPng(file);
+    placeImage(src, aspect);
+  } catch {
+    notify.error(`${file.name} isn't a PNG or JPEG image 短刀 can read.`);
+  }
+}
+
+function pickImageFile(): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png,image/jpeg";
+    input.onchange = () => resolve(input.files?.[0] ?? null);
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+
+/** Decodes the image and re-encodes it as PNG (what the PDF writer embeds), capped at 2400 px a side. */
+async function imageToPng(file: File): Promise<{ src: string; aspect: number }> {
+  const bitmap = await createImageBitmap(file);
+  const fit = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * fit));
+  canvas.height = Math.max(1, Math.round(bitmap.height * fit));
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return { src: canvas.toDataURL("image/png"), aspect: canvas.width / canvas.height };
+}
+
+/** Adds an image item, centred in the visible part of the current page. */
+function placeImage(src: string, aspect: number): void {
+  const signature = { src, aspect };
   const s = useStore.getState();
   const pageIndex = Math.max(0, s.currentPage - 1);
   const size = pageBaseSize(pageIndex) ?? { w: 612, h: 792 };

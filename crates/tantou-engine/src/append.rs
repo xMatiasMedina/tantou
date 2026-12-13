@@ -17,8 +17,8 @@ const DEFAULT_MEDIA_BOX: [i64; 4] = [0, 0, 612, 792];
 /// Resource name of the image on an image page.
 const IMAGE_NAME: &str = "TantouIm1";
 
-/// Where the next added page goes: the root's `/Kids` grows at a moving
-/// index from the front (so several sources keep their order), or at the end.
+/// Where the next added page goes: a node's `/Kids` grows at a moving index
+/// (so several sources keep their order), or the root's `/Kids` at the end.
 struct Slot {
     root: ObjectId,
     next: Option<usize>,
@@ -47,14 +47,27 @@ pub(crate) fn insert_all(
     let root = pagetree::root_id(doc)?;
     // The page a blank page copies its shape from, fixed before anything is added.
     let pages = pagetree::walk(doc)?.pages;
+    let after = match at {
+        InsertAt::After(index) if index + 1 < pages.len() => pages.get(index),
+        _ => None,
+    };
     let neighbour = match at {
         InsertAt::Start => pages.first(),
         InsertAt::End => pages.last(),
+        InsertAt::After(index) => pages.get(index).or_else(|| pages.last()),
     }
     .map(|entry| entry.id);
-    let mut slot = Slot {
-        root,
-        next: (at == InsertAt::Start).then_some(0),
+    // After a page: next to it, in the same node of the page tree.
+    let mut slot = match (at, after.and_then(|entry| entry.path.last())) {
+        (InsertAt::Start, _) => Slot {
+            root,
+            next: Some(0),
+        },
+        (InsertAt::After(_), Some(&(parent, index))) => Slot {
+            root: parent,
+            next: Some(index + 1),
+        },
+        _ => Slot { root, next: None },
     };
     for (index, source) in sources.iter().enumerate() {
         let result = match source {

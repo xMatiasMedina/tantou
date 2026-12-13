@@ -1,0 +1,131 @@
+/* Home-screen folders: a row of folder tiles above Recent, and dragged-tile feedback. */
+.hub-folders {
+  margin-bottom: 36px;
+}
+
+.hub-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 1320px;
+  margin: 0 auto 14px;
+}
+
+.hub-section-head .hub-section-title {
+  margin: 0;
+  flex: 1;
+}
+
+.folder-grid {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  max-width: 1320px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.folder-tile {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text-1);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.folder-tile > svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.folder-tile:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+
+.folder-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.folder-editing {
+  cursor: default;
+}
+
+.folder-editing .fui-Input {
+  flex: 1;
+  min-width: 0;
+}
+
+.folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-empty,
+.folder-hint {
+  max-width: 1320px;
+  margin: 0 auto 24px;
+}
+
+.folder-hint {
+  margin-top: 28px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+/* Dragging a PDF tile: a label follows the pointer and the target under it lights up. */
+.tile-drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  max-width: 260px;
+  padding: 6px 10px;
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
+  background: rgb(32 32 32 / 0.92);
+  color: var(--text-1);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+
+body.tile-dragging,
+body.tile-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+.drop-over.folder-tile,
+.drop-over.fui-Button {
+  border-color: var(--accent);
+  background: rgb(255 255 255 / 0.12);
+}
+
+.hub-section.drop-over {
+  outline: 1px dashed var(--accent);
+  outline-offset: 10px;
+  border-radius: 8px;
+}

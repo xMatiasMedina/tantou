@@ -1,0 +1,234 @@
+/* Tabs along the bottom: rounded, slanted sides (/‾‾\), pinned tabs as dots on the left, + at the end. */
+.tabbar {
+  flex: none;
+  height: 38px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  padding: 0 12px;
+  border-top: 1px solid rgb(255 255 255 / 6%);
+}
+
+.tabbar-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-top: 6px;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  min-width: 96px;
+  max-width: 220px;
+  padding: 0 14px 0 20px;
+  color: rgb(255 255 255 / 68%);
+  font-size: 12px;
+  cursor: default;
+  user-select: none;
+  isolation: isolate;
+}
+
+/* The tab's shape: a trapezoid with rounded top corners, so its sides slope out like /‾‾\. */
+.tab::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 9px 9px 0 0;
+  background: rgb(255 255 255 / 5%);
+  transform: perspective(10px) rotateX(1.6deg);
+  transform-origin: bottom;
+  transition: background-color 120ms;
+}
+
+.tab:hover::before {
+  background: rgb(255 255 255 / 9%);
+}
+
+.tab.active {
+  color: #fff;
+}
+
+.tab.active::before {
+  background: rgb(255 255 255 / 14%);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.tab.in-split:not(.active)::before {
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / 30%);
+}
+
+.tab.drop::before,
+.tab-pin.drop {
+  outline: 1px dashed var(--accent);
+}
+
+.tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tab-close {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.6;
+}
+
+.tab-close:hover {
+  opacity: 1;
+  background: rgb(255 255 255 / 12%);
+}
+
+.tab-pin {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+}
+
+.tab-pin:hover,
+.tab-pin.active {
+  background: rgb(255 255 255 / 8%);
+}
+
+.tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 55%);
+}
+
+.tab-pin.active .tab-dot {
+  background: #fff;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.tab-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+}
+
+.tab-preview img {
+  max-width: 160px;
+  max-height: 200px;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.tab-add {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 28px;
+  margin: 0 0 1px 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgb(255 255 255 / 80%);
+}
+
+.tab-add:hover {
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+}
+
+/* Split view. */
+.split-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+
+.split-grid:not([data-count="1"]) {
+  gap: 6px;
+  padding: 6px;
+  grid-template-columns: 1fr 1fr;
+}
+
+.split-grid[data-count="3"],
+.split-grid[data-count="4"] {
+  grid-template-rows: 1fr 1fr;
+}
+
+.split-pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.split-pane.wide {
+  grid-column: 1 / -1;
+}
+
+.split-grid:not([data-count="1"]) .split-pane {
+  border-radius: 8px;
+  outline: 1px solid rgb(255 255 255 / 8%);
+}
+
+/* The focused pane is marked, the others stay just as visible. */
+.split-grid .split-pane.focused {
+  outline: 2px solid var(--accent);
+}
+
+.split-pane.drop {
+  outline: 2px dashed var(--accent) !important;
+}
+
+.split-head {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 24px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  font-size: 11px;
+  color: rgb(255 255 255 / 70%);
+  background: rgb(0 0 0 / 35%);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: grab;
+  z-index: 2;
+}
+
+.split-pane.focused .split-head {
+  color: #fff;
+}
+
+.split-pane.has-head > .viewer-scroll {
+  top: 24px;
+}
+
+.split-error {
+  margin: 24px;
+  color: rgb(255 255 255 / 70%);
+}

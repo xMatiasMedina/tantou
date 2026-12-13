@@ -1,0 +1,151 @@
+import { Menu, MenuItem, MenuList, MenuPopover, Tooltip, type PositioningVirtualElement } from "@fluentui/react-components";
+import { Add20Regular, Dismiss12Regular, Dismiss20Regular, Pin20Regular, PinOff20Regular, SplitVertical20Regular } from "@fluentui/react-icons";
+import { useState } from "react";
+import { openWithDialog } from "../actions";
+import { isDirty, useStore } from "../store";
+import { addToSplit, closeTab, focusTab, MAX_SPLIT, moveTab, removeFromSplit, togglePin, useTabs, type Tab } from "../tabs";
+import "../tabs.css";
+
+const DRAG_TYPE = "application/x-tantou-tab";
+
+function pointTarget(x: number, y: number): PositioningVirtualElement {
+  return { getBoundingClientRect: () => ({ x, y, left: x, top: y, right: x, bottom: y, width: 0, height: 0 }) };
+}
+
+/** The document tabs, along the bottom of the window. */
+export function TabBar() {
+  const tabs = useTabs((s) => s.tabs);
+  const activeId = useTabs((s) => s.activeId);
+  const split = useTabs((s) => s.split);
+  const previews = useTabs((s) => s.previews);
+  const dirty = useStore(isDirty);
+  const [menu, setMenu] = useState<{ x: number; y: number; tab: Tab } | null>(null);
+  const [dropOn, setDropOn] = useState<string | null>(null);
+  const single = tabs.length < 2;
+
+  const dragProps = (tab: Tab) => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      e.dataTransfer.setData(DRAG_TYPE, tab.id);
+      e.dataTransfer.effectAllowed = "move";
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+      e.preventDefault();
+      setDropOn(tab.id);
+    },
+    onDragLeave: () => setDropOn((cur) => (cur === tab.id ? null : cur)),
+    onDrop: (e: React.DragEvent) => {
+      const id = e.dataTransfer.getData(DRAG_TYPE);
+      setDropOn(null);
+      if (id) {
+        e.preventDefault();
+        moveTab(id, tab.id);
+      }
+    },
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      setMenu({ x: e.clientX, y: e.clientY, tab });
+    },
+    onClick: () => void focusTab(tab.id),
+  });
+
+  const pinned = tabs.filter((t) => t.pinned);
+  const open = tabs.filter((t) => !t.pinned);
+  const menuTab = menu?.tab;
+  const menuInSplit = menuTab ? split.includes(menuTab.id) : false;
+  const splitFull = (split.length || 1) >= MAX_SPLIT;
+
+  return (
+    <nav className="tabbar" aria-label="Open documents">
+      <div className="tabbar-strip" role="tablist">
+        {pinned.map((tab) => (
+          <Tooltip
+            key={tab.id}
+            relationship="description"
+            withArrow
+            content={
+              <div className="tab-preview">
+                {previews[tab.path.toLowerCase()] && <img src={previews[tab.path.toLowerCase()]} alt="" />}
+                <span>{tab.name}</span>
+              </div>
+            }
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab.id === activeId}
+              aria-label={tab.name}
+              className={`tab-pin${tab.id === activeId ? " active" : ""}${dropOn === tab.id ? " drop" : ""}`}
+              {...dragProps(tab)}
+            >
+              <span className="tab-dot" />
+            </button>
+          </Tooltip>
+        ))}
+        {open.map((tab) => (
+          <div
+            key={tab.id}
+            role="tab"
+            tabIndex={0}
+            aria-selected={tab.id === activeId}
+            title={tab.path}
+            className={`tab${tab.id === activeId ? " active" : ""}${split.includes(tab.id) ? " in-split" : ""}${dropOn === tab.id ? " drop" : ""}`}
+            onKeyDown={(e) => e.key === "Enter" && void focusTab(tab.id)}
+            {...dragProps(tab)}
+          >
+            <span className="tab-name">
+              {tab.id === activeId && dirty ? "• " : ""}
+              {tab.name}
+            </span>
+            {!single && (
+              <button
+                type="button"
+                className="tab-close"
+                aria-label={`Close ${tab.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void closeTab(tab.id);
+                }}
+              >
+                <Dismiss12Regular />
+              </button>
+            )}
+          </div>
+        ))}
+        <Tooltip content="Open a PDF in a new tab" relationship="label" withArrow>
+          <button type="button" className="tab-add" aria-label="Open a PDF in a new tab" onClick={() => void openWithDialog()}>
+            <Add20Regular />
+          </button>
+        </Tooltip>
+      </div>
+
+      <Menu open={menu !== null} onOpenChange={(_, d) => !d.open && setMenu(null)} positioning={{ target: menu ? pointTarget(menu.x, menu.y) : undefined, position: "above", align: "start" }}>
+        <MenuPopover>
+          <MenuList>
+            {menuTab && !menuInSplit && (
+              <MenuItem icon={<SplitVertical20Regular />} disabled={splitFull || single} onClick={() => addToSplit(menuTab.id)}>
+                Open in split
+              </MenuItem>
+            )}
+            {menuTab && menuInSplit && (
+              <MenuItem icon={<SplitVertical20Regular />} onClick={() => void removeFromSplit(menuTab.id)}>
+                Remove from split
+              </MenuItem>
+            )}
+            {menuTab && (
+              <MenuItem icon={menuTab.pinned ? <PinOff20Regular /> : <Pin20Regular />} onClick={() => togglePin(menuTab.id)}>
+                {menuTab.pinned ? "Unpin" : "Pin"}
+              </MenuItem>
+            )}
+            {menuTab && (
+              <MenuItem icon={<Dismiss20Regular />} disabled={single} onClick={() => void closeTab(menuTab.id)}>
+                Close
+              </MenuItem>
+            )}
+          </MenuList>
+        </MenuPopover>
+      </Menu>
+    </nav>
+  );
+}

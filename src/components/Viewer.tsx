@@ -10,6 +10,8 @@ import { useStore } from "../store";
 import { AssistantPanel } from "./AssistantPanel";
 import { DrawBar } from "./DrawBar";
 import { EditLayer } from "./EditLayer";
+import { SplitStage } from "./SplitStage";
+import { TabBar } from "./TabBar";
 import { FindBar } from "./FindBar";
 import { Thumbnails } from "./Thumbnails";
 import { Toolbar } from "./Toolbar";
@@ -105,6 +107,7 @@ export function Viewer() {
       <div className="viewer-body">
         {sidebarOpen && <Thumbnails />}
         <div className="viewer-stage">
+          <SplitStage>
           <div
             ref={containerRef}
             className={`viewer-scroll tool-${tool}`}
@@ -124,12 +127,14 @@ export function Viewer() {
           >
             <div ref={viewerRef} className="pdfViewer" />
           </div>
+          </SplitStage>
           {findOpen && <FindBar />}
           {tool === "text" && <div className="tool-hint">Click on a page to add text. Press Esc when you're done.</div>}
           {(tool === "draw" || tool === "erase") && <DrawBar />}
         </div>
         {assistantOpen && <AssistantPanel />}
       </div>
+      <TabBar />
       <EditLayer />
       <Menu open={copyMenu !== null} onOpenChange={(_, d) => !d.open && setCopyMenu(null)} positioning={{ target: copyMenu ? pointTarget(copyMenu.x, copyMenu.y) : undefined, position: "below", align: "start" }}>
         <MenuPopover>

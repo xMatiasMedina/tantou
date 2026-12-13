@@ -46,7 +46,8 @@ export type EditOp =
   | { kind: "deletePage"; pageIndex: number };
 
 /** Where added pages go. */
-export type PagePosition = "start" | "end";
+/** Where added pages go; `after` is a page number counted from 1. */
+export type PagePosition = "start" | "end" | { after: number };
 
 /** The AI service the assistant talks to (any OpenAI-compatible API). */
 export interface AiSettings {
@@ -107,6 +108,8 @@ export interface Backend {
   removeRecent(path: string): Promise<void>;
   clearRecent(): Promise<void>;
   revealInFolder(path: string): Promise<void>;
+  /** A PDF's bytes for a read-only split pane; the window's document is untouched. */
+  readPdfFile(path: string): Promise<Uint8Array>;
   systemInfo(): Promise<SystemInfo>;
   openDefaultAppsSettings(): Promise<boolean>;
   aiGetSettings(): Promise<AiSettings>;
@@ -139,6 +142,7 @@ const tauriBackend: Backend = {
   removeRecent: (path) => invoke("remove_recent", { path }),
   clearRecent: () => invoke("clear_recent"),
   revealInFolder: (path) => invoke("reveal_in_folder", { path }),
+  readPdfFile: async (path) => bytes(await invoke<ArrayBuffer>("read_pdf_file", { path })),
   systemInfo: () => invoke("system_info"),
   openDefaultAppsSettings: () => invoke("open_default_apps_settings"),
   aiGetSettings: () => invoke("ai_get_settings"),
@@ -194,6 +198,7 @@ function createFakeBackend(): Backend {
       recents = [];
     },
     revealInFolder: async () => {},
+    readPdfFile: async (path) => load(path),
     systemInfo: async () => ({
       accentPalette: null,
       glass: { shade: "rgb(0 0 0 / 75%)", tint: null },

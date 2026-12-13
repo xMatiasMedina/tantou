@@ -1,11 +1,28 @@
-﻿import { Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from "@fluentui/react-components";
-import { Delete20Regular, DocumentPdf24Regular, FolderOpen20Regular, History20Regular, Info20Regular, Open20Regular, Settings20Regular } from "@fluentui/react-icons";
-import { useCallback, useEffect, useState } from "react";
+import { Button, Input, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from "@fluentui/react-components";
+import {
+  Add20Regular,
+  ArrowLeft20Regular,
+  Delete20Regular,
+  DocumentPdf24Regular,
+  Folder24Regular,
+  FolderAdd20Regular,
+  FolderArrowLeft20Regular,
+  FolderOpen20Regular,
+  History20Regular,
+  Info20Regular,
+  Open20Regular,
+  Rename20Regular,
+  Settings20Regular,
+} from "@fluentui/react-icons";
+import { open as pickFiles } from "@tauri-apps/plugin-dialog";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { openPath, openWithDialog } from "../actions";
 import { APP_NAME } from "../appName";
 import logo from "../assets/logo.webp";
 import { backend, errorMessage, type RecentDocument, type SystemInfo } from "../backend";
+import { folderOf, startTileDrag, useFolders, type HubFolder } from "../hubFolders";
 import { notify, openSettings } from "../ui-bridge";
+import "./hub-folders.css";
 
 const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
@@ -20,7 +37,8 @@ function openedAgo(ms: number): string {
   return `Opened ${new Date(ms).toLocaleDateString()}`;
 }
 
-function RecentTile({ doc, onRemoved }: { doc: RecentDocument; onRemoved: () => void }) {
+function RecentTile({ doc, onRemoved, inFolder }: { doc: RecentDocument; onRemoved: () => void; inFolder?: boolean }) {
+  const move = useFolders((s) => s.move);
   const remove = async () => {
     await backend.removeRecent(doc.path);
     onRemoved();
@@ -29,7 +47,12 @@ function RecentTile({ doc, onRemoved }: { doc: RecentDocument; onRemoved: () => 
     <li>
       <Menu openOnContext positioning="below-start">
         <MenuTrigger disableButtonEnhancement>
-          <button className="recent-tile" onClick={() => void openPath(doc.path)} title={doc.path}>
+          <button
+            className="recent-tile"
+            onClick={() => void openPath(doc.path)}
+            onPointerDown={(e) => startTileDrag(e, doc.name, (target) => move([doc.path], target))}
+            title={doc.path}
+          >
             <span className="recent-paper">
               {doc.thumbnail ? (
                 <img src={doc.thumbnail} alt="" draggable={false} />
@@ -40,7 +63,7 @@ function RecentTile({ doc, onRemoved }: { doc: RecentDocument; onRemoved: () => 
               )}
             </span>
             <span className="recent-name">{doc.name}</span>
-            <span className="recent-meta">{openedAgo(doc.openedAt)}</span>
+            <span className="recent-meta">{doc.openedAt ? openedAgo(doc.openedAt) : "Not opened yet"}</span>
           </button>
         </MenuTrigger>
         <MenuPopover>
@@ -51,8 +74,78 @@ function RecentTile({ doc, onRemoved }: { doc: RecentDocument; onRemoved: () => 
             <MenuItem icon={<FolderOpen20Regular />} onClick={() => void backend.revealInFolder(doc.path).catch((e) => notify.error(errorMessage(e)))}>
               Show in folder
             </MenuItem>
-            <MenuItem icon={<Delete20Regular />} onClick={() => void remove()}>
-              Remove from recent
+            {inFolder ? (
+              <MenuItem icon={<FolderArrowLeft20Regular />} onClick={() => move([doc.path], null)}>
+                Remove from folder
+              </MenuItem>
+            ) : (
+              <MenuItem icon={<Delete20Regular />} onClick={() => void remove()}>
+                Remove from recent
+              </MenuItem>
+            )}
+          </MenuList>
+        </MenuPopover>
+      </Menu>
+    </li>
+  );
+}
+
+function FolderTile({ folder, editing, onOpen, onEdited }: { folder: HubFolder; editing: boolean; onOpen: () => void; onEdited: () => void }) {
+  const { rename, remove } = useFolders.getState();
+  const [name, setName] = useState(folder.name);
+  const [renaming, setRenaming] = useState(editing);
+  const finish = () => {
+    rename(folder.id, name);
+    setRenaming(false);
+    onEdited();
+  };
+  if (renaming) {
+    return (
+      <li className="folder-tile folder-editing">
+        <Folder24Regular />
+        <Input
+          autoFocus
+          size="small"
+          aria-label="Folder name"
+          value={name}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(_, d) => setName(d.value)}
+          onBlur={finish}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") finish();
+            if (e.key === "Escape") {
+              setName(folder.name);
+              setRenaming(false);
+              onEdited();
+            }
+          }}
+        />
+      </li>
+    );
+  }
+  return (
+    <li>
+      <Menu openOnContext positioning="below-start">
+        <MenuTrigger disableButtonEnhancement>
+          <button className="folder-tile" data-drop={folder.id} onClick={onOpen} title={folder.name}>
+            <Folder24Regular />
+            <span className="folder-name">{folder.name}</span>
+            <span className="folder-count">{folder.paths.length}</span>
+          </button>
+        </MenuTrigger>
+        <MenuPopover>
+          <MenuList>
+            <MenuItem icon={<Open20Regular />} onClick={onOpen}>
+              Open
+            </MenuItem>
+            <MenuItem icon={<Add20Regular />} onClick={() => void addToFolder(folder.id)}>
+              Add PDFs…
+            </MenuItem>
+            <MenuItem icon={<Rename20Regular />} onClick={() => setRenaming(true)}>
+              Rename
+            </MenuItem>
+            <MenuItem icon={<Delete20Regular />} onClick={() => remove(folder.id)}>
+              Delete folder
             </MenuItem>
           </MenuList>
         </MenuPopover>
@@ -61,8 +154,34 @@ function RecentTile({ doc, onRemoved }: { doc: RecentDocument; onRemoved: () => 
   );
 }
 
+/** Lets the user browse for PDFs and files them in `folderId`. */
+async function addToFolder(folderId: string): Promise<void> {
+  const picked = await pickFiles({ multiple: true, directory: false, filters: [{ name: "PDF documents", extensions: ["pdf"] }] });
+  const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked];
+  if (paths.length) useFolders.getState().move(paths, folderId);
+}
+
+const nameOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
 export function Hub({ system, onSystemChanged }: { system: SystemInfo | null; onSystemChanged: () => void }) {
   const [recents, setRecents] = useState<RecentDocument[] | null>(null);
+  const folders = useFolders((s) => s.folders);
+  const [openFolder, setOpenFolder] = useState<string | null>(null);
+  const [editingFolder, setEditingFolder] = useState<string | null>(null);
+  const current = folders.find((f) => f.id === openFolder) ?? null;
+  const loose = useMemo(() => (recents ?? []).filter((d) => !folderOf(folders, d.path)), [recents, folders]);
+  const folderDocs = useMemo<RecentDocument[]>(
+    () =>
+      current?.paths.map(
+        (path) =>
+          recents?.find((d) => d.path.toLowerCase() === path.toLowerCase()) ?? { path, name: nameOf(path), folder: "", openedAt: 0 },
+      ) ?? [],
+    [current, recents],
+  );
+  const newFolder = () => {
+    const id = useFolders.getState().create("New folder");
+    setEditingFolder(id);
+  };
   const refresh = useCallback(() => {
     backend
       .listRecent()
@@ -118,22 +237,65 @@ export function Hub({ system, onSystemChanged }: { system: SystemInfo | null; on
         <div className="hub-empty">
           <Spinner size="small" />
         </div>
-      ) : recents.length === 0 ? (
-        <div className="hub-empty">
-          <p className="hub-empty-title">No recent PDFs</p>
-          <p className="hub-empty-text">Open a PDF, or drop one anywhere in this window.</p>
-        </div>
-      ) : (
-        <section className="hub-section" aria-labelledby="recent-heading">
-          <h2 id="recent-heading" className="hub-section-title">
-            Recent
-          </h2>
-          <ul className="recent-grid" aria-label="Recent documents">
-            {recents.map((doc) => (
-              <RecentTile key={doc.path} doc={doc} onRemoved={refresh} />
-            ))}
-          </ul>
+      ) : current ? (
+        <section className="hub-section" aria-labelledby="folder-heading">
+          <div className="hub-section-head">
+            <Button appearance="subtle" icon={<ArrowLeft20Regular />} data-drop="recent" onClick={() => setOpenFolder(null)} aria-label="Back to recent" />
+            <h2 id="folder-heading" className="hub-section-title">
+              {current.name}
+            </h2>
+            <Button appearance="subtle" size="small" icon={<Add20Regular />} onClick={() => void addToFolder(current.id)}>
+              Add PDFs
+            </Button>
+          </div>
+          {folderDocs.length === 0 ? (
+            <p className="hub-empty-text folder-empty">Drag PDFs here from Recent, or add them with Add PDFs.</p>
+          ) : (
+            <ul className="recent-grid" aria-label={`PDFs in ${current.name}`}>
+              {folderDocs.map((doc) => (
+                <RecentTile key={doc.path} doc={doc} onRemoved={refresh} inFolder />
+              ))}
+            </ul>
+          )}
+          <p className="folder-hint">Drag a PDF onto the back arrow to take it out of the folder.</p>
         </section>
+      ) : (
+        <>
+          <section className="hub-section hub-folders" aria-labelledby="folders-heading">
+            <div className="hub-section-head">
+              <h2 id="folders-heading" className="hub-section-title">
+                Folders
+              </h2>
+              <Button appearance="subtle" size="small" icon={<FolderAdd20Regular />} onClick={newFolder}>
+                New folder
+              </Button>
+            </div>
+            {folders.length > 0 && (
+              <ul className="folder-grid" aria-label="Folders">
+                {folders.map((f) => (
+                  <FolderTile key={f.id} folder={f} editing={editingFolder === f.id} onOpen={() => setOpenFolder(f.id)} onEdited={() => setEditingFolder(null)} />
+                ))}
+              </ul>
+            )}
+          </section>
+          {loose.length === 0 ? (
+            <div className="hub-empty" data-drop="recent">
+              <p className="hub-empty-title">No recent PDFs</p>
+              <p className="hub-empty-text">Open a PDF, or drop one anywhere in this window.</p>
+            </div>
+          ) : (
+            <section className="hub-section" aria-labelledby="recent-heading" data-drop="recent">
+              <h2 id="recent-heading" className="hub-section-title">
+                Recent
+              </h2>
+              <ul className="recent-grid" aria-label="Recent documents">
+                {loose.map((doc) => (
+                  <RecentTile key={doc.path} doc={doc} onRemoved={refresh} />
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
       )}
     </main>
   );

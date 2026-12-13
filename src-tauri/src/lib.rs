@@ -73,6 +73,7 @@ pub fn run() {
             commands::remove_recent,
             commands::clear_recent,
             commands::reveal_in_folder,
+            commands::read_pdf_file,
             commands::system_info,
             commands::open_default_apps_settings,
             ai::ai_get_settings,

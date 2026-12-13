@@ -113,6 +113,8 @@ pub enum InsertAt {
     /// After the last page.
     #[default]
     End,
+    /// Right after the page at this 0-based index (past the last page means the end).
+    After(usize),
 }
 
 /// Serde adapter: `Vec<u8>` as a standard base64 string.

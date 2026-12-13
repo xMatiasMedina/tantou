@@ -1477,6 +1477,42 @@ fn blank_page_at_start_should_copy_the_first_page_and_resolve_references() {
 }
 
 #[test]
+fn insert_after_a_page_should_put_the_pages_right_behind_it() {
+    let source = Fixture {
+        pages: 2,
+        prefix: Some("% source\n"),
+        ..Fixture::default()
+    };
+    let out = insert_with_password(
+        &pdf(&pages(3)),
+        &[AppendSource::Pdf(pdf(&source)), AppendSource::BlankPage],
+        InsertAt::After(0),
+        None,
+    )
+    .expect("insert");
+    let doc = load(&out);
+    let texts: Vec<bool> = (0..6)
+        .map(|i| page_content(&doc, i).contains("(Page 2)"))
+        .collect();
+    assert_eq!(
+        (page_count(&out).expect("count"), texts),
+        (6, vec![false, false, true, false, true, false])
+    );
+}
+
+#[test]
+fn insert_after_the_last_page_should_add_at_the_end() {
+    let out = insert_with_password(
+        &pdf(&pages(2)),
+        &[AppendSource::BlankPage],
+        InsertAt::After(1),
+        None,
+    )
+    .expect("insert");
+    assert_eq!(page_content(&load(&out), 2), String::new());
+}
+
+#[test]
 fn text_should_be_stamped_on_a_blank_page() {
     let out = insert_with_password(
         &pdf(&pages(1)),

@@ -97,7 +97,8 @@ interface Actions {
   markFormsDirty(): void;
   markPagesDirty(): void;
   /** Moves every pending item (and its undo history) by `offset` pages, after pages were added in front. */
-  shiftPages(offset: number): void;
+  /** Moves pending items on pages from `fromPage` (0-based, default all) down by `offset`. */
+  shiftPages(offset: number, fromPage?: number): void;
   resetEdits(): void;
 }
 
@@ -189,10 +190,10 @@ export const useStore = create<State & Actions>()((set, get) => ({
     }),
   markFormsDirty: () => set({ formsDirty: true }),
   markPagesDirty: () => set({ pagesDirty: true }),
-  shiftPages: (offset) =>
+  shiftPages: (offset, fromPage = 0) =>
     set((s) => {
       if (!offset) return s;
-      const move = (items: OverlayItem[]) => items.map((it) => ({ ...it, page: it.page + offset }));
+      const move = (items: OverlayItem[]) => items.map((it) => (it.page >= fromPage ? { ...it, page: it.page + offset } : it));
       return { items: move(s.items), past: s.past.map(move), future: s.future.map(move) };
     }),
   resetEdits: () => set(cleanEdits()),

@@ -209,6 +209,8 @@ pub async fn apply_edits(
 pub enum PagePosition {
     Start,
     End,
+    /// After this page, counted from 1 as the user sees it.
+    After(usize),
 }
 
 impl From<PagePosition> for InsertAt {
@@ -216,6 +218,8 @@ impl From<PagePosition> for InsertAt {
         match position {
             PagePosition::Start => InsertAt::Start,
             PagePosition::End => InsertAt::End,
+            PagePosition::After(0) => InsertAt::Start,
+            PagePosition::After(page) => InsertAt::After(page - 1),
         }
     }
 }
@@ -401,6 +405,14 @@ pub fn clear_recent(recents: State<'_, Recents>) -> Result<(), AppError> {
         .lock()
         .clear()
         .map_err(|err| AppError::Internal(err.to_string()))
+}
+
+/// The bytes of a PDF on disk, for a read-only split pane (no session, raw binary).
+#[tauri::command]
+pub async fn read_pdf_file(path: String) -> Result<Response, AppError> {
+    let path = resolve(&path)?;
+    let bytes = blocking(move || read_file(&path)).await?;
+    Ok(Response::new(bytes))
 }
 
 /// Opens File Explorer with the file selected.

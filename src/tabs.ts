@@ -1,0 +1,199 @@
+// Tabs and split view for one window.
+//
+// The focused tab is the window's one editable document (the store and the
+// controller); other tabs are just files. Split view shows up to four tabs at
+// once: the focused one in the editable pane, the rest in read-only panes that
+// scroll on their own. Clicking a read-only pane makes it the focused tab.
+import { create } from "zustand";
+import { openPath, save } from "./actions";
+import { backend, type DocumentInfo } from "./backend";
+import { isDirty, useStore } from "./store";
+import { askUnsaved } from "./ui-bridge";
+
+export const MAX_SPLIT = 4;
+
+export interface Tab {
+  id: string;
+  path: string;
+  name: string;
+  pinned: boolean;
+}
+
+interface TabsState {
+  tabs: Tab[];
+  activeId: string | null;
+  /** Tab ids shown side by side, in screen order; empty or one id means no split. */
+  split: string[];
+  /** Recent-document thumbnails by path, for the pinned tabs' hover preview. */
+  previews: Record<string, string>;
+}
+
+export const useTabs = create<TabsState>()(() => ({ tabs: [], activeId: null, split: [], previews: {} }));
+
+let nextId = 1;
+const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const byId = (id: string | null) => useTabs.getState().tabs.find((t) => t.id === id) ?? null;
+
+/** Pinned tabs always sit on the left, in their own order. */
+function ordered(tabs: Tab[]): Tab[] {
+  return [...tabs.filter((t) => t.pinned), ...tabs.filter((t) => !t.pinned)];
+}
+
+// The store's open, save-as and close are the only ways the window's document
+// changes, so the tabs follow them here instead of in every caller.
+function opened(doc: DocumentInfo): void {
+  const s = useTabs.getState();
+  const existing = s.tabs.find((t) => samePath(t.path, doc.path));
+  if (existing) {
+    useTabs.setState({ activeId: existing.id });
+    return;
+  }
+  const tab: Tab = { id: `tab-${nextId++}`, path: doc.path, name: doc.name, pinned: false };
+  const at = s.tabs.findIndex((t) => t.id === s.activeId);
+  const tabs = [...s.tabs];
+  tabs.splice(at < 0 ? tabs.length : at + 1, 0, tab);
+  useTabs.setState({ tabs: ordered(tabs), activeId: tab.id });
+  void loadPreviews();
+}
+
+function savedAs(doc: DocumentInfo): void {
+  const { activeId, tabs } = useTabs.getState();
+  useTabs.setState({ tabs: tabs.map((t) => (t.id === activeId ? { ...t, path: doc.path, name: doc.name } : t)) });
+}
+
+/** Closing the document (or a failed open) leaves the other tabs open: the next one shows. */
+function closedToHub(): void {
+  const { tabs, activeId, split } = useTabs.getState();
+  const rest = tabs.filter((t) => t.id !== activeId);
+  useTabs.setState({ tabs: rest, activeId: null, split: tidySplit(split.filter((t) => t !== activeId)) });
+  if (rest.length) setTimeout(() => void openPath(rest[0].path, true), 0);
+}
+
+{
+  const store = useStore.getState();
+  const showViewer = store.showViewer;
+  const setDoc = store.setDoc;
+  const showHub = store.showHub;
+  useStore.setState({
+    showViewer: (doc) => {
+      showViewer(doc);
+      opened(doc);
+    },
+    setDoc: (doc) => {
+      setDoc(doc);
+      if (doc) savedAs(doc);
+    },
+    showHub: () => {
+      showHub();
+      closedToHub();
+    },
+  });
+}
+
+/** Makes `id` the window's editable document (asks about unsaved changes first). */
+export async function focusTab(id: string): Promise<void> {
+  const { activeId } = useTabs.getState();
+  const tab = byId(id);
+  if (!tab || id === activeId) return;
+  await openPath(tab.path);
+}
+
+/** Closes a tab; the last one never closes (the window always shows a document). */
+export async function closeTab(id: string): Promise<void> {
+  const s = useTabs.getState();
+  if (s.tabs.length < 2) return;
+  if (id === s.activeId) {
+    const st = useStore.getState();
+    if (isDirty(st)) {
+      const choice = await askUnsaved(st.doc?.name ?? "this document");
+      if (choice === "cancel") return;
+      if (choice === "save" && !(await save(false))) return;
+    }
+    const index = s.tabs.findIndex((t) => t.id === id);
+    const inSplit = s.split.filter((t) => t !== id);
+    const next = (inSplit.length ? byId(inSplit[0]) : null) ?? s.tabs[index + 1] ?? s.tabs[index - 1];
+    await openPath(next.path, true);
+    if (useTabs.getState().activeId !== next.id) return;
+  }
+  useTabs.setState((cur) => ({
+    tabs: cur.tabs.filter((t) => t.id !== id),
+    split: tidySplit(cur.split.filter((t) => t !== id)),
+  }));
+}
+
+function tidySplit(split: string[]): string[] {
+  return split.length < 2 ? [] : split;
+}
+
+export function togglePin(id: string): void {
+  useTabs.setState((s) => ({ tabs: ordered(s.tabs.map((t) => (t.id === id ? { ...t, pinned: !t.pinned } : t))) }));
+  void loadPreviews();
+}
+
+/** Moves tab `id` to where tab `target` is (drag and drop); pinned and unpinned stay apart. */
+export function moveTab(id: string, target: string): void {
+  useTabs.setState((s) => {
+    const from = s.tabs.findIndex((t) => t.id === id);
+    const to = s.tabs.findIndex((t) => t.id === target);
+    if (from < 0 || to < 0 || from === to) return s;
+    const tabs = [...s.tabs];
+    const [tab] = tabs.splice(from, 1);
+    tabs.splice(to, 0, { ...tab, pinned: tabs[Math.min(to, tabs.length - 1)]?.pinned ?? tab.pinned });
+    return { tabs: ordered(tabs) };
+  });
+}
+
+export function inSplit(id: string): boolean {
+  return useTabs.getState().split.includes(id);
+}
+
+export function canSplit(): boolean {
+  const { split } = useTabs.getState();
+  return split.length === 0 || split.length < MAX_SPLIT;
+}
+
+/** Shows tab `id` next to what is on screen (up to four). */
+export function addToSplit(id: string): void {
+  useTabs.setState((s) => {
+    const base = s.split.length ? s.split : s.activeId ? [s.activeId] : [];
+    if (base.includes(id) || base.length >= MAX_SPLIT) return s;
+    return { split: [...base, id] };
+  });
+}
+
+/** Takes tab `id` out of the split; the focused tab moves to another pane first. */
+export async function removeFromSplit(id: string): Promise<void> {
+  const s = useTabs.getState();
+  if (id === s.activeId) {
+    const other = s.split.find((t) => t !== id);
+    if (other) {
+      await focusTab(other);
+      if (useTabs.getState().activeId !== other) return;
+    }
+  }
+  useTabs.setState((cur) => ({ split: tidySplit(cur.split.filter((t) => t !== id)) }));
+}
+
+/** Swaps two panes (drag a pane onto another). */
+export function swapPanes(a: string, b: string): void {
+  useTabs.setState((s) => {
+    const i = s.split.indexOf(a);
+    const j = s.split.indexOf(b);
+    if (i < 0 || j < 0 || i === j) return s;
+    const split = [...s.split];
+    [split[i], split[j]] = [split[j], split[i]];
+    return { split };
+  });
+}
+
+/** Thumbnails come from the recent-documents list, which already keeps one per file. */
+export async function loadPreviews(): Promise<void> {
+  try {
+    const recents = await backend.listRecent();
+    const previews: Record<string, string> = {};
+    for (const r of recents) if (r.thumbnail) previews[r.path.toLowerCase()] = r.thumbnail;
+    useTabs.setState({ previews });
+  } catch {
+    // No preview is fine; the title still shows.
+  }
+}
