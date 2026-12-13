@@ -145,18 +145,25 @@ export async function continueWork(fallbackPath: string | undefined): Promise<vo
   });
 }
 
+/** Adds `path` as a tab next to the current one (or finds its tab); `focus` switches to it. */
+export async function addTab(path: string, focus = false): Promise<void> {
+  const s = useTabs.getState();
+  let tab = s.tabs.find((t) => samePath(t.path, path));
+  if (!tab) {
+    tab = { id: `tab-${nextId++}`, path, name: path.split(/[\\/]/).pop() ?? path, pinned: false };
+    const at = s.tabs.findIndex((t) => t.id === s.activeId);
+    const tabs = [...s.tabs];
+    tabs.splice(at < 0 ? tabs.length : at + 1, 0, tab);
+    useTabs.setState({ tabs: ordered(tabs) });
+    void loadPreviews();
+  }
+  if (focus) await focusTab(tab.id);
+}
+
 /** "+": picks a PDF and adds it as a tab next to the current one, without switching to it. */
 export async function addTabFromDialog(): Promise<void> {
   const path = await pickPdf();
-  if (!path) return;
-  const s = useTabs.getState();
-  if (s.tabs.some((t) => samePath(t.path, path))) return;
-  const tab: Tab = { id: `tab-${nextId++}`, path, name: path.split(/[\\/]/).pop() ?? path, pinned: false };
-  const at = s.tabs.findIndex((t) => t.id === s.activeId);
-  const tabs = [...s.tabs];
-  tabs.splice(at < 0 ? tabs.length : at + 1, 0, tab);
-  useTabs.setState({ tabs: ordered(tabs) });
-  void loadPreviews();
+  if (path) await addTab(path);
 }
 
 /** Makes `id` the window's editable document (asks about unsaved changes first). */

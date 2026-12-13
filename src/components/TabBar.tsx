@@ -1,9 +1,11 @@
 import { startPointerDrag } from "../pointerDrag";
-import { Menu, MenuItem, MenuList, MenuPopover, Tooltip, type PositioningVirtualElement } from "@fluentui/react-components";
-import { Add20Regular, Dismiss12Regular, Dismiss20Regular, Pin20Regular, PinOff20Regular, SplitVertical20Regular } from "@fluentui/react-icons";
+import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Tooltip, type PositioningVirtualElement } from "@fluentui/react-components";
+import { Checkmark20Regular, Dismiss12Regular, Dismiss20Regular, Folder20Regular, FolderAdd20Regular, Pin20Regular, PinOff20Regular, SplitVertical20Regular } from "@fluentui/react-icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isDirty, useStore } from "../store";
-import { addTabFromDialog, addToSplit, closeTab, focusTab, MAX_SPLIT, moveTab, removeFromSplit, togglePin, useTabs, type Tab } from "../tabs";
+import { addToSplit, closeTab, focusTab, MAX_SPLIT, moveTab, removeFromSplit, togglePin, useTabs, type Tab } from "../tabs";
+import { folderOf, useFolders } from "../hubFolders";
+import { AddTabButton } from "./AddTabButton";
 import "../tabs.css";
 
 
@@ -42,6 +44,9 @@ export function TabBar() {
   }, [tabs, split, measureFades]);
   // The bar slides away until the pointer comes near the bottom edge of the window.
   const [shown, setShown] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  const folders = useFolders((s) => s.folders);
+  const moveToFolder = useFolders((s) => s.move);
   useEffect(() => {
     const near = (e: PointerEvent) => setShown(e.clientY > window.innerHeight - 64);
     const left = () => setShown(false);
@@ -70,7 +75,7 @@ export function TabBar() {
   const splitFull = (split.length || 1) >= MAX_SPLIT;
 
   return (
-    <nav className={`tabbar${shown || menu || dropOn ? " shown" : ""}`} aria-label="Open documents">
+    <nav className={`tabbar${shown || menu || dropOn || suggesting ? " shown" : ""}`} aria-label="Open documents">
       <div
         ref={stripRef}
         onScroll={measureFades}
@@ -150,11 +155,7 @@ export function TabBar() {
           );
         })}
       </div>
-      <Tooltip content="Open a PDF in a new tab" relationship="label" withArrow>
-        <button type="button" className="tab-add" aria-label="Open a PDF in a new tab" onClick={() => void addTabFromDialog()}>
-          <Add20Regular />
-        </button>
-      </Tooltip>
+      <AddTabButton onOpenChange={setSuggesting} />
 
       <Menu open={menu !== null} onOpenChange={(_, d) => !d.open && setMenu(null)} positioning={{ target: menu ? pointTarget(menu.x, menu.y) : undefined, position: "above", align: "start" }}>
         <MenuPopover>
@@ -173,6 +174,26 @@ export function TabBar() {
               <MenuItem icon={menuTab.pinned ? <PinOff20Regular /> : <Pin20Regular />} onClick={() => togglePin(menuTab.id)}>
                 {menuTab.pinned ? "Unpin" : "Pin"}
               </MenuItem>
+            )}
+            {menuTab && (
+              <Menu>
+                <MenuTrigger disableButtonEnhancement>
+                  <MenuItem icon={<FolderAdd20Regular />}>Add to folder</MenuItem>
+                </MenuTrigger>
+                <MenuPopover>
+                  <MenuList>
+                    {folders.length === 0 && <MenuItem disabled>No folders yet: make one on the home screen</MenuItem>}
+                    {folders.map((f) => {
+                      const here = folderOf(folders, menuTab.path)?.id === f.id;
+                      return (
+                        <MenuItem key={f.id} icon={here ? <Checkmark20Regular /> : <Folder20Regular />} disabled={here} onClick={() => moveToFolder([menuTab.path], f.id)}>
+                          {f.name}
+                        </MenuItem>
+                      );
+                    })}
+                  </MenuList>
+                </MenuPopover>
+              </Menu>
             )}
             {menuTab && (
               <MenuItem icon={<Dismiss20Regular />} disabled={single} onClick={() => void closeTab(menuTab.id)}>

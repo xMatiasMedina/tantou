@@ -69,6 +69,9 @@ try {
     if (!at) throw new Error(`nothing visible matches ${selector} ${text ?? ""}`);
     await mouse(at.x, at.y);
     console.log("tapped", selector, text ?? "", Math.round(at.x), Math.round(at.y));
+  } else if (cmd === "hover") {
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: Number(args[0]), y: Number(args[1]) });
+    console.log("hovered");
   } else if (cmd === "wheel") {
     // node cdp.mjs <port> wheel x y deltaY [ctrl]: a real wheel tick, as from a mouse or touchpad.
     const [x, y, dy] = args.map(Number);

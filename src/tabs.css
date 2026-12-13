@@ -394,7 +394,7 @@ body.pointer-dragging * {
   display: grid;
   place-items: center;
   flex: none;
-  width: 42px;
+  width: 30px;
   height: 30px;
   margin: 0;
   padding: 0;
@@ -429,5 +429,83 @@ body.pointer-dragging * {
 /* The fused split tab's sloped ends cut into its first and last parts without this room. */
 .tab-group {
   padding: 0 10px;
+}
+
+/* Suggestions above +: four rows visible, the rest scroll. */
+.tab-add-wrap {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+}
+
+.tab-suggest {
+  position: absolute;
+  right: -8px;
+  bottom: 100%;
+  width: 260px;
+  padding: 6px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  border: 1px solid rgb(255 255 255 / 8%);
+  background: rgb(28 24 24 / 92%);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+/* Keeps the pointer inside while it crosses the gap between the list and +. */
+.tab-suggest::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 8px;
+}
+
+.tab-suggest-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 6px;
+  font-size: 11px;
+  color: rgb(255 255 255 / 55%);
+}
+
+.tab-suggest-title span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tab-suggest-list {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(4 * 30px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.tab-suggest-item {
+  flex: none;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: rgb(255 255 255 / 85%);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tab-suggest-item:hover,
+.tab-suggest-item:focus-visible {
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+  outline: none;
 }
 
