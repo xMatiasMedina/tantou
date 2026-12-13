@@ -122,7 +122,7 @@ pub fn create_window(app: &AppHandle, file: Option<PathBuf>) -> tauri::Result<We
             }
         })?;
     }
-    tint_icon(app, &window, tint);
+    tint_icon(&window, tint);
     window.show()?;
     Ok(window)
 }
@@ -157,11 +157,18 @@ pub struct LastRoute(Mutex<Option<(String, Instant)>>);
 
 impl LastRoute {
     fn set(&self, window: &str) {
-        *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((window.to_owned(), Instant::now()));
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some((window.to_owned(), Instant::now()));
     }
 
     fn recent(&self) -> Option<String> {
-        let last = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let last = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         last.as_ref()
             .filter(|(_, at)| at.elapsed() < SAME_SELECTION)
             .map(|(label, _)| label.clone())
@@ -174,7 +181,9 @@ impl LastRoute {
 pub fn route(app: &AppHandle, files: Vec<PathBuf>, ticket: u64) {
     // Runs on its own thread, so waiting here blocks nothing else.
     let waiting = Instant::now();
-    while (!STARTED.load(Ordering::Acquire) || SERVING.load(Ordering::Acquire) != ticket) && waiting.elapsed() < STARTUP_WAIT {
+    while (!STARTED.load(Ordering::Acquire) || SERVING.load(Ordering::Acquire) != ticket)
+        && waiting.elapsed() < STARTUP_WAIT
+    {
         std::thread::sleep(Duration::from_millis(10));
     }
     route_files(app, files);
@@ -222,15 +231,23 @@ fn route_files(app: &AppHandle, files: Vec<PathBuf>) {
 
 /// Gives the window's own icon (taskbar, title bar, Alt+Tab) the accent colour, like
 /// the logo on the hub. The installed icon (Start menu, shortcuts) stays as it is.
-fn tint_icon(app: &AppHandle, window: &WebviewWindow, tint: Option<[u8; 3]>) {
+fn tint_icon(window: &WebviewWindow, tint: Option<[u8; 3]>) {
     let degrees = crate::icon_tint::rotation(tint);
-    let Some(icon) = app.default_window_icon() else { return };
     if degrees.abs() < 1.5 {
+        // The accent is the logo's own red: the installed icon already matches.
         return;
     }
+    // The 256 px icon, so the taskbar's 48 px (at 150%) is shrunk from it, never blown up.
+    let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128@2x.png"))
+    else {
+        return;
+    };
     let mut rgba = icon.rgba().to_vec();
     crate::icon_tint::recolour(&mut rgba, degrees);
-    report(window.set_icon(tauri::image::Image::new_owned(rgba, icon.width(), icon.height())));
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        crate::platform::set_window_icons(hwnd, &rgba, icon.width());
+    }
 }
 
 /// A window showing the hub with nothing queued for it.

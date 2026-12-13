@@ -31,6 +31,45 @@ pub fn recolour(rgba: &mut [u8], degrees: f32) {
     }
 }
 
+/// Shrinks a square RGBA image to `size` x `size`, averaging each source area (with
+/// alpha weighting, so transparent pixels don't darken the edges).
+pub fn shrink(rgba: &[u8], from: u32, size: u32) -> Vec<u8> {
+    let (from, size) = (from as usize, size.max(1) as usize);
+    let mut out = vec![0u8; size * size * 4];
+    for y in 0..size {
+        for x in 0..size {
+            let (y0, y1) = (
+                y * from / size,
+                ((y + 1) * from / size).max(y * from / size + 1),
+            );
+            let (x0, x1) = (
+                x * from / size,
+                ((x + 1) * from / size).max(x * from / size + 1),
+            );
+            let mut sum = [0f32; 4];
+            for sy in y0..y1.min(from) {
+                for sx in x0..x1.min(from) {
+                    let i = (sy * from + sx) * 4;
+                    let a = f32::from(rgba[i + 3]);
+                    for c in 0..3 {
+                        sum[c] += f32::from(rgba[i + c]) * a;
+                    }
+                    sum[3] += a;
+                }
+            }
+            let count = ((y1.min(from) - y0) * (x1.min(from) - x0)) as f32;
+            let o = (y * size + x) * 4;
+            if sum[3] > 0.0 {
+                for c in 0..3 {
+                    out[o + c] = (sum[c] / sum[3]).round() as u8;
+                }
+            }
+            out[o + 3] = (sum[3] / count).round() as u8;
+        }
+    }
+    out
+}
+
 fn hsv(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
     let [r, g, b] = [r, g, b].map(|c| f32::from(c) / 255.0);
     let max = r.max(g).max(b);
@@ -87,6 +126,12 @@ mod tests {
         let mut pixel = [200, 0, 0, 255];
         recolour(&mut pixel, 240.0);
         assert_eq!(pixel, [0, 0, 200, 255]);
+    }
+
+    #[test]
+    fn shrink_should_average_a_two_by_two_block() {
+        let rgba = [200, 0, 0, 255, 0, 0, 0, 0, 200, 0, 0, 255, 0, 0, 0, 0];
+        assert_eq!(shrink(&rgba, 2, 1), vec![200, 0, 0, 128]);
     }
 
     #[test]

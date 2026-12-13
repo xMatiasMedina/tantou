@@ -118,6 +118,14 @@ mod imp {
     /// Colors › "Show accent color on Start and taskbar" is on. With an automatic
     /// accent colour, Windows picks it from the wallpaper.
     pub fn glass_tint() -> Option<[u8; 3]> {
+        // TANTOU_ACCENT=r,g,b stands in for the accent, to check the tinting without
+        // changing the user's Windows colours.
+        if let Some(rgb) = std::env::var("TANTOU_ACCENT").ok().and_then(|v| {
+            let parts: Vec<u8> = v.split(',').filter_map(|c| c.trim().parse().ok()).collect();
+            <[u8; 3]>::try_from(parts).ok()
+        }) {
+            return Some(rgb);
+        }
         if user_dword(PERSONALIZE, w!("ColorPrevalence")) != Some(1) {
             return None;
         }
@@ -130,6 +138,54 @@ mod imp {
             [r, g, b]
         })
         .or_else(|| accent_palette()?.get(4).copied())
+    }
+
+    /// Gives the window its icons from a square RGBA image (`from` pixels a side), each
+    /// shrunk to the exact size Windows uses at the window's DPI: the big one for the
+    /// taskbar and Alt+Tab, the small one for the title bar.
+    pub fn set_window_icons(hwnd: HWND, rgba: &[u8], from: u32) {
+        use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateIcon, ICON_BIG, ICON_SMALL, SM_CXICON, SM_CXSMICON, SendMessageW, WM_SETICON,
+        };
+        if rgba.len() != (from * from * 4) as usize {
+            return;
+        }
+        // SAFETY: plain queries on a live window handle.
+        let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+        for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+            // SAFETY: as above.
+            let size = unsafe { GetSystemMetricsForDpi(metric, dpi) }.clamp(16, 256) as u32;
+            let pixels = crate::icon_tint::shrink(rgba, from, size);
+            let bgra: Vec<u8> = pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|&[r, g, b, a]| [b, g, r, a])
+                .collect();
+            // With 32-bit colour the alpha channel draws the shape; the mask stays empty.
+            let mask = vec![0u8; size.div_ceil(16) as usize * 2 * size as usize];
+            // SAFETY: both buffers are sized for a `size` x `size` icon as CreateIcon
+            // expects; the window keeps the icon for its lifetime (a few per window).
+            unsafe {
+                if let Ok(icon) = CreateIcon(
+                    None,
+                    size as i32,
+                    size as i32,
+                    1,
+                    32,
+                    mask.as_ptr(),
+                    bgra.as_ptr(),
+                ) {
+                    SendMessageW(
+                        hwnd,
+                        WM_SETICON,
+                        Some(WPARAM(kind as usize)),
+                        Some(LPARAM(icon.0 as isize)),
+                    );
+                }
+            }
+        }
     }
 
     /// Tells Tantou's subclass apart from others on the same window.
@@ -269,7 +325,7 @@ mod imp {
 #[cfg(windows)]
 pub use imp::{
     accent_palette, acrylic_available, default_pdf_handler, follow_activation, glass_tint,
-    open_default_apps_settings, tint_caption, use_acrylic,
+    open_default_apps_settings, set_window_icons, tint_caption, use_acrylic,
 };
 
 /// First Windows 11 build (22H2) whose window manager draws acrylic behind an app's own window.
