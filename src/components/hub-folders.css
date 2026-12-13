@@ -1,6 +1,6 @@
 /* Home-screen folders: a row of folder tiles above Recent, and dragged-tile feedback. */
 .hub-folders {
-  margin-bottom: 36px;
+  margin-bottom: 60px;
 }
 
 .hub-section-head {
@@ -127,6 +127,6 @@ body.tile-dragging * {
 
 .hub-section.drop-over {
   outline: 1px dashed var(--accent);
-  outline-offset: 10px;
+  outline-offset: 6px;
   border-radius: 8px;
 }
