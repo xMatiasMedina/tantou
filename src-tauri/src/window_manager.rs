@@ -244,18 +244,16 @@ fn icon_at(size: u32, degrees: f32) -> Option<Vec<u8>> {
     Some(rgba)
 }
 
-/// The taskbar identity of windows whose icon is recoloured (see `set_window_app_id`).
+/// Tantou windows' taskbar identity (see `set_window_app_id`).
 #[cfg(windows)]
 const TINTED_APP_ID: &str = "com.xmatiasmedina.tantou.accent";
 
 /// Gives the window's own icon (taskbar, title bar, Alt+Tab) the accent colour, like
 /// the logo on the hub. The installed icon (Start menu, shortcuts) stays as it is.
 fn tint_icon(window: &WebviewWindow, tint: Option<[u8; 3]>) {
+    // Always the window's own icon, red included: left to the Start-menu shortcut, the
+    // taskbar shows whatever picture Windows' icon cache still holds for it.
     let degrees = crate::icon_tint::rotation(tint);
-    if degrees.abs() < 1.5 {
-        // The accent is the logo's own red: the installed icon already matches.
-        return;
-    }
     #[cfg(windows)]
     {
         let relaunch = std::env::current_exe()
