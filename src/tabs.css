@@ -360,3 +360,42 @@ body.pointer-dragging * {
   background: rgb(255 255 255 / 30%);
 }
 
+/* Tabs shrink together to keep every one on screen; only below their minimum does the strip scroll. */
+.tabbar-strip {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+/* A set width (not just a flex basis), so the strip sizes itself to full-width tabs before shrinking them. */
+.tab {
+  flex: 0 1 auto;
+  width: 200px;
+  min-width: 64px;
+}
+
+.tab-group {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.tab-pin,
+.tab-add {
+  flex: none;
+}
+
+.tab {
+  padding: 0 10px 0 16px;
+}
+
+.tab .tab-close {
+  flex: none;
+}
+
+/* When the tabs scroll, + stays pinned at the end of the bar. */
+.tab-add {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  box-shadow: -10px 0 10px rgb(0 0 0 / 45%);
+}
+

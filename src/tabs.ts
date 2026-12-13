@@ -96,6 +96,11 @@ function saveSession(): void {
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
 }
 
+// Saved on every change too, so Continue also works after the app was closed.
+useTabs.subscribe((s, prev) => {
+  if (s.tabs !== prev.tabs || s.activeId !== prev.activeId || s.split !== prev.split) saveSession();
+});
+
 /** Going home closes the window's tabs and split (closing one tab never goes through here). */
 function closedToHub(): void {
   useTabs.setState({ tabs: [], activeId: null, split: [] });

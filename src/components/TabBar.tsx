@@ -52,7 +52,14 @@ export function TabBar() {
 
   return (
     <nav className={`tabbar${shown || menu || dropOn ? " shown" : ""}`} aria-label="Open documents">
-      <div className="tabbar-strip" role="tablist">
+      <div
+        className="tabbar-strip"
+        role="tablist"
+        // The wheel scrolls the tabs sideways once they no longer fit.
+        onWheel={(e) => {
+          if (!e.ctrlKey && e.deltaY) e.currentTarget.scrollLeft += e.deltaY;
+        }}
+      >
         {pinned.map((tab) => (
           <Tooltip
             key={tab.id}
