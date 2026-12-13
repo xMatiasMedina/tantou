@@ -328,7 +328,10 @@ body.pointer-dragging * {
      (set by TabBar), so it follows the sloped ends and nothing is drawn over the tab. */
   background:
     linear-gradient(to right, transparent var(--lit-a, 0px), var(--accent) var(--lit-a, 0px), var(--accent) var(--lit-b, 0px), transparent var(--lit-b, 0px)) top / 100% 2px no-repeat,
-    linear-gradient(to right, rgb(28 24 24 / 82%) var(--lit-a, 0px), rgb(62 54 54 / 94%) var(--lit-a, 0px), rgb(62 54 54 / 94%) var(--lit-b, 0px), rgb(28 24 24 / 82%) var(--lit-b, 0px));
+    linear-gradient(to right, transparent var(--lit-a, 0px), rgb(62 54 54 / 94%) var(--lit-a, 0px), rgb(62 54 54 / 94%) var(--lit-b, 0px), transparent var(--lit-b, 0px)),
+    /* The hovered part (--hover-a to --hover-b) gets the same grey as a hovered single tab. */
+    linear-gradient(to right, transparent var(--hover-a, 0px), rgb(46 40 40 / 88%) var(--hover-a, 0px), rgb(46 40 40 / 88%) var(--hover-b, 0px), transparent var(--hover-b, 0px)),
+    rgb(28 24 24 / 82%);
   backdrop-filter: blur(14px);
   box-shadow: 0 -2px 12px rgb(0 0 0 / 35%);
   transform: perspective(10px) rotateX(1.6deg);
