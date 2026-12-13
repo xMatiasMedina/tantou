@@ -129,9 +129,13 @@ export async function revertToSaved(): Promise<void> {
   await openPath(path, true);
 }
 
+/** Open: the first picked PDF opens (or shows, if a document is open), the rest become tabs. */
 export async function openWithDialog(): Promise<void> {
-  const path = await host.pickPdf();
-  if (path) await openPath(path);
+  const [first, ...rest] = await host.pickPdfs();
+  if (!first) return;
+  await openPath(first);
+  const { addTab } = await import("./tabs");
+  for (const path of rest) await addTab(path);
 }
 
 export async function closeToHub(): Promise<void> {

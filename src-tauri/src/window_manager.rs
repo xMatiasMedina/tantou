@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// Label of the first window.
@@ -20,25 +21,30 @@ const BACKGROUND: [u8; 3] = [0, 0, 0];
 
 static NEXT_WINDOW: AtomicU32 = AtomicU32::new(1);
 
-/// Files waiting for a window's front end to collect them.
+/// How soon after one launch another counts as part of the same Explorer selection:
+/// Explorer opens several selected PDFs as one launch per file, a moment apart.
+const SAME_SELECTION: Duration = Duration::from_millis(2500);
+
+/// Files waiting for a window's front end to collect them, in order: the window opens
+/// the first if it shows no document yet, and adds the rest as tabs.
 #[derive(Debug, Default)]
-pub struct PendingOpens(Mutex<HashMap<String, PathBuf>>);
+pub struct PendingOpens(Mutex<HashMap<String, Vec<PathBuf>>>);
 
 impl PendingOpens {
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, PathBuf>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Vec<PathBuf>>> {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Queues `path` for `window`.
-    pub fn set(&self, window: &str, path: PathBuf) {
-        self.lock().insert(window.to_owned(), path);
+    /// Queues `path` for `window`, after anything already queued.
+    pub fn push(&self, window: &str, path: PathBuf) {
+        self.lock().entry(window.to_owned()).or_default().push(path);
     }
 
-    /// Removes and returns the file queued for `window`.
-    pub fn take(&self, window: &str) -> Option<PathBuf> {
-        self.lock().remove(window)
+    /// Removes and returns the files queued for `window`.
+    pub fn take(&self, window: &str) -> Vec<PathBuf> {
+        self.lock().remove(window).unwrap_or_default()
     }
 
     fn contains(&self, window: &str) -> bool {
@@ -54,7 +60,7 @@ pub fn create_window(app: &AppHandle, file: Option<PathBuf>) -> tauri::Result<We
         format!("doc-{}", NEXT_WINDOW.fetch_add(1, Ordering::Relaxed))
     };
     if let Some(path) = file {
-        app.state::<PendingOpens>().set(&label, path);
+        app.state::<PendingOpens>().push(&label, path);
     }
     let acrylic = crate::platform::acrylic_available();
     let tint = crate::platform::glass_tint();
@@ -116,13 +122,37 @@ pub fn open_initial(app: &AppHandle, files: Vec<PathBuf>) -> tauri::Result<()> {
         create_window(app, None)?;
         return Ok(());
     }
+    // Several files at once open in one window: the first shows, the rest become tabs.
+    let mut files = files.into_iter();
+    let window = create_window(app, files.next())?;
     for file in files {
-        create_window(app, Some(file))?;
+        app.state::<PendingOpens>().push(window.label(), file);
     }
+    app.state::<LastRoute>().set(window.label());
     Ok(())
 }
 
+/// The window that took the latest launch, and when, so the rest of an Explorer
+/// selection (launched one file at a time) joins it as tabs.
+#[derive(Debug, Default)]
+pub struct LastRoute(Mutex<Option<(String, Instant)>>);
+
+impl LastRoute {
+    fn set(&self, window: &str) {
+        *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((window.to_owned(), Instant::now()));
+    }
+
+    fn recent(&self) -> Option<String> {
+        let last = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        last.as_ref()
+            .filter(|(_, at)| at.elapsed() < SAME_SELECTION)
+            .map(|(label, _)| label.clone())
+    }
+}
+
 /// Handles a launch forwarded by a second instance (e.g. a double-clicked PDF).
+/// Files of one launch, or of launches a moment apart (an Explorer selection), go to one
+/// window: the first file opens there and the rest become its tabs.
 pub fn route(app: &AppHandle, files: Vec<PathBuf>) {
     if files.is_empty() {
         match idle_window(app).or_else(|| app.webview_windows().into_keys().next()) {
@@ -131,16 +161,34 @@ pub fn route(app: &AppHandle, files: Vec<PathBuf>) {
         }
         return;
     }
+    let mut target = app
+        .state::<LastRoute>()
+        .recent()
+        .filter(|label| app.get_webview_window(label).is_some());
     for file in files {
         if let Some(label) = app.state::<Sessions>().window_showing(&file) {
             focus(app, &label);
-        } else if let Some(label) = idle_window(app) {
-            app.state::<PendingOpens>().set(&label, file);
-            report(app.emit_to(label.as_str(), OPEN_PENDING_EVENT, ()));
-            focus(app, &label);
-        } else {
-            report(create_window(app, Some(file)));
+            continue;
         }
+        let label = match target.clone().or_else(|| idle_window(app)) {
+            Some(label) => {
+                app.state::<PendingOpens>().push(&label, file);
+                report(app.emit_to(label.as_str(), OPEN_PENDING_EVENT, ()));
+                focus(app, &label);
+                label
+            }
+            None => match create_window(app, Some(file)) {
+                Ok(window) => window.label().to_owned(),
+                Err(err) => {
+                    report::<()>(Err(err));
+                    continue;
+                }
+            },
+        };
+        target = Some(label);
+    }
+    if let Some(label) = target {
+        app.state::<LastRoute>().set(&label);
     }
 }
 

@@ -91,7 +91,8 @@ export interface AiReply {
 }
 
 export interface Backend {
-  takeLaunchFile(): Promise<string | null>;
+  /** Files queued for this window: the first opens, the rest become tabs. */
+  takeLaunchFile(): Promise<string[]>;
   openDocument(path: string): Promise<DocumentInfo>;
   documentBytes(): Promise<Uint8Array>;
   replaceDocumentBytes(bytes: Uint8Array): Promise<void>;
@@ -166,7 +167,7 @@ function createFakeBackend(): Backend {
     return new Uint8Array(await response.arrayBuffer());
   };
   return {
-    takeLaunchFile: async () => new URLSearchParams(location.search).get("open"),
+    takeLaunchFile: async () => new URLSearchParams(location.search).getAll("open"),
     openDocument: async (path) => {
       const data = await load(path);
       const name = path.split(/[\\/]/).pop() ?? path;

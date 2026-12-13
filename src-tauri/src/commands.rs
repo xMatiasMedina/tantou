@@ -122,12 +122,14 @@ fn append_source(path: &Path, bytes: Vec<u8>) -> Result<AppendSource, AppError> 
     }
 }
 
-/// The file queued for this window when it was created, if any.
+/// The files queued for this window: the first to open, the rest as tabs.
 #[tauri::command]
-pub fn take_launch_file(window: WebviewWindow, pending: State<'_, PendingOpens>) -> Option<String> {
+pub fn take_launch_file(window: WebviewWindow, pending: State<'_, PendingOpens>) -> Vec<String> {
     pending
         .take(window.label())
+        .into_iter()
         .map(|p| p.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// Loads `path` into this window's session and records it as recent.

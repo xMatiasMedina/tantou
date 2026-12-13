@@ -18,7 +18,7 @@ use recents::RecentStore;
 use session::Sessions;
 use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
-use window_manager::PendingOpens;
+use window_manager::{LastRoute, PendingOpens};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -40,6 +40,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(Sessions::default())
         .manage(PendingOpens::default())
+        .manage(LastRoute::default())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             app.manage(Recents::new(RecentStore::load(&data_dir)));

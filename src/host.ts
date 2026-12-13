@@ -50,9 +50,15 @@ export async function onFileDrop(handler: (state: DropState) => void): Promise<U
 const PDF_FILTER = { name: "PDF documents", extensions: ["pdf"] };
 
 export async function pickPdf(): Promise<string | null> {
-  if (!isTauri) return "/qa/sample.pdf";
-  const picked = await open({ multiple: false, directory: false, filters: [PDF_FILTER] });
-  return typeof picked === "string" ? picked : null;
+  return (await pickPdfs())[0] ?? null;
+}
+
+/** The PDFs picked in the open dialog (several can be selected), in the dialog's order. */
+export async function pickPdfs(): Promise<string[]> {
+  if (!isTauri) return ["/qa/sample.pdf"];
+  const picked = await open({ multiple: true, directory: false, filters: [PDF_FILTER] });
+  if (!picked) return [];
+  return Array.isArray(picked) ? picked : [picked];
 }
 
 export async function pickFilesToAdd(): Promise<string[]> {

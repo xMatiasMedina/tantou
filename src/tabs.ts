@@ -10,7 +10,7 @@ import { recallView, rememberView } from "./viewMemory";
 import { backend, type DocumentInfo } from "./backend";
 import { isDirty, useStore } from "./store";
 import { askUnsaved } from "./ui-bridge";
-import { pickPdf } from "./host";
+import { pickPdfs } from "./host";
 
 export const MAX_SPLIT = 4;
 
@@ -162,8 +162,7 @@ export async function addTab(path: string, focus = false): Promise<void> {
 
 /** "+": picks a PDF and adds it as a tab next to the current one, without switching to it. */
 export async function addTabFromDialog(): Promise<void> {
-  const path = await pickPdf();
-  if (path) await addTab(path);
+  for (const path of await pickPdfs()) await addTab(path);
 }
 
 /** Makes `id` the window's editable document (asks about unsaved changes first). */

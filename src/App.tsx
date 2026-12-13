@@ -16,14 +16,26 @@ import { applyGlass } from "./glass";
 import { isDirty, useStore } from "./store";
 import { createTantouTheme } from "./theme";
 import { APP_NAME } from "./appName";
+import { addTab } from "./tabs";
 
 
 /** Runs once per window, even under React's development double-mount. */
 let booted = false;
 
-async function openLaunchFile(): Promise<void> {
-  const path = await backend.takeLaunchFile();
-  if (path) await openPath(path);
+/** Launches are handled one after another: an Explorer selection arrives as several
+ *  launches a moment apart, and overlapping opens would cancel each other. */
+let launches: Promise<void> = Promise.resolve();
+
+/** Opens the first queued file unless a document already shows; the rest become tabs. */
+function openLaunchFile(): Promise<void> {
+  launches = launches.then(async () => {
+    const paths = await backend.takeLaunchFile();
+    if (!paths.length) return;
+    const rest = useStore.getState().doc ? paths : paths.slice(1);
+    if (rest.length < paths.length) await openPath(paths[0]);
+    for (const path of rest) await addTab(path);
+  }).catch(() => undefined);
+  return launches;
 }
 
 /** Subscribes to a host event, coping with unmount before the subscription resolves. */
