@@ -1,3 +1,4 @@
+import { continueWork, lastSession } from "../tabs";
 import { Button, Input, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from "@fluentui/react-components";
 import {
   Add20Regular,
@@ -211,8 +212,8 @@ export function Hub({ system, onSystemChanged }: { system: SystemInfo | null; on
             <Button appearance="subtle" icon={<Settings20Regular />} onClick={openSettings} />
           </Tooltip>
           {recents && recents.length > 0 && (
-            <Tooltip content={recents[0].path} relationship="description" withArrow>
-              <Button icon={<History20Regular />} onClick={() => void openPath(recents[0].path)}>
+            <Tooltip content={lastSession()?.tabs.map((t) => t.name).join(", ") ?? recents[0].path} relationship="description" withArrow>
+              <Button icon={<History20Regular />} onClick={() => void continueWork(recents[0]?.path)}>
                 Continue
               </Button>
             </Tooltip>

@@ -63,9 +63,59 @@ function savedAs(doc: DocumentInfo): void {
   useTabs.setState({ tabs: tabs.map((t) => (t.id === activeId ? { ...t, path: doc.path, name: doc.name } : t)) });
 }
 
+/** What "Continue" on the home screen brings back: the tabs, the split and the focused tab. */
+interface Session {
+  tabs: { path: string; name: string; pinned: boolean }[];
+  active: number;
+  split: number[];
+}
+
+const SESSION_KEY = "tantou.lastSession";
+
+export function lastSession(): Session | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as Session | null;
+    return s?.tabs?.length ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers the window's tabs and the focused tab's view just before the document closes. */
+function saveSession(): void {
+  const { tabs, activeId, split } = useTabs.getState();
+  if (!tabs.length) return;
+  const active = byId(activeId);
+  if (active) rememberView(active.path, controller.captureView());
+  const index = (id: string) => tabs.findIndex((t) => t.id === id);
+  const session: Session = {
+    tabs: tabs.map(({ path, name, pinned }) => ({ path, name, pinned })),
+    active: Math.max(0, activeId ? index(activeId) : 0),
+    split: split.map(index).filter((i) => i >= 0),
+  };
+  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+}
+
 /** Going home closes the window's tabs and split (closing one tab never goes through here). */
 function closedToHub(): void {
   useTabs.setState({ tabs: [], activeId: null, split: [] });
+}
+
+/** "Continue": reopens the last tabs and split as they were, or else the last file. */
+export async function continueWork(fallbackPath: string | undefined): Promise<void> {
+  const session = lastSession();
+  if (!session) {
+    if (fallbackPath) await openPath(fallbackPath);
+    return;
+  }
+  const tabs: Tab[] = session.tabs.map((t) => ({ ...t, id: `tab-${nextId++}` }));
+  const split = session.split.map((i) => tabs[i]?.id).filter((id): id is string => !!id);
+  useTabs.setState({ tabs, activeId: null, split: split.length > 1 ? split : [] });
+  void loadPreviews();
+  const active = tabs[session.active] ?? tabs[0];
+  setNextView(recallView(active.path));
+  await openPath(active.path);
+  setNextView(undefined);
 }
 
 {
@@ -83,6 +133,7 @@ function closedToHub(): void {
       if (doc) savedAs(doc);
     },
     showHub: () => {
+      saveSession();
       showHub();
       closedToHub();
     },
