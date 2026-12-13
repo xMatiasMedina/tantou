@@ -326,9 +326,12 @@ body.pointer-dragging * {
   transform: none;
 }
 
+/* Same slanted /‾\\ shape as the fused tab, so the focused part fills its sloped end. */
 .tab.fused.active::before {
   background: rgb(255 255 255 / 12%);
-  border-radius: 7px 7px 0 0;
+  border-radius: 9px 9px 0 0;
+  transform: perspective(10px) rotateX(1.6deg);
+  transform-origin: bottom;
 }
 
 .tab.fused-next::after {
