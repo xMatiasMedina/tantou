@@ -213,7 +213,7 @@ export function Hub({ system, onSystemChanged }: { system: SystemInfo | null; on
           {recents && recents.length > 0 && (
             <Tooltip content={recents[0].path} relationship="description" withArrow>
               <Button icon={<History20Regular />} onClick={() => void openPath(recents[0].path)}>
-                Continue {recents[0].name}
+                Continue
               </Button>
             </Tooltip>
           )}

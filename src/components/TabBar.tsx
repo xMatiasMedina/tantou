@@ -1,3 +1,4 @@
+import { startPointerDrag } from "../pointerDrag";
 import { Menu, MenuItem, MenuList, MenuPopover, Tooltip, type PositioningVirtualElement } from "@fluentui/react-components";
 import { Add20Regular, Dismiss12Regular, Dismiss20Regular, Pin20Regular, PinOff20Regular, SplitVertical20Regular } from "@fluentui/react-icons";
 import { useState } from "react";
@@ -6,7 +7,6 @@ import { isDirty, useStore } from "../store";
 import { addToSplit, closeTab, focusTab, MAX_SPLIT, moveTab, removeFromSplit, togglePin, useTabs, type Tab } from "../tabs";
 import "../tabs.css";
 
-const DRAG_TYPE = "application/x-tantou-tab";
 
 function pointTarget(x: number, y: number): PositioningVirtualElement {
   return { getBoundingClientRect: () => ({ x, y, left: x, top: y, right: x, bottom: y, width: 0, height: 0 }) };
@@ -24,25 +24,8 @@ export function TabBar() {
   const single = tabs.length < 2;
 
   const dragProps = (tab: Tab) => ({
-    draggable: true,
-    onDragStart: (e: React.DragEvent) => {
-      e.dataTransfer.setData(DRAG_TYPE, tab.id);
-      e.dataTransfer.effectAllowed = "move";
-    },
-    onDragOver: (e: React.DragEvent) => {
-      if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
-      e.preventDefault();
-      setDropOn(tab.id);
-    },
-    onDragLeave: () => setDropOn((cur) => (cur === tab.id ? null : cur)),
-    onDrop: (e: React.DragEvent) => {
-      const id = e.dataTransfer.getData(DRAG_TYPE);
-      setDropOn(null);
-      if (id) {
-        e.preventDefault();
-        moveTab(id, tab.id);
-      }
-    },
+    "data-tab-id": tab.id,
+    onPointerDown: (e: React.PointerEvent) => startPointerDrag(e, tab.id, "data-tab-id", moveTab, setDropOn),
     onContextMenu: (e: React.MouseEvent) => {
       e.preventDefault();
       setMenu({ x: e.clientX, y: e.clientY, tab });

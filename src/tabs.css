@@ -232,3 +232,49 @@
   margin: 24px;
   color: rgb(255 255 255 / 70%);
 }
+
+/* The tab bar floats over the documents: pages run underneath it, so the bar stands out. */
+.viewer-shell {
+  position: relative;
+}
+
+.tabbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  height: 44px;
+  border-top: none;
+  background: none;
+  pointer-events: none;
+}
+
+.tabbar > * {
+  pointer-events: auto;
+}
+
+.tab::before {
+  background: rgb(28 24 24 / 82%);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 -2px 12px rgb(0 0 0 / 35%);
+}
+
+.tab:hover::before {
+  background: rgb(46 40 40 / 88%);
+}
+
+.tab.active::before {
+  background: rgb(62 54 54 / 94%);
+}
+
+/* The last page can still scroll clear of the bar. */
+.viewer-shell .pdfViewer {
+  padding-bottom: 52px;
+}
+
+body.pointer-dragging,
+body.pointer-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}

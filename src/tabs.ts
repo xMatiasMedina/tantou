@@ -5,7 +5,7 @@
 // once: the focused one in the editable pane, the rest in read-only panes that
 // scroll on their own. Clicking a read-only pane makes it the focused tab.
 import { create } from "zustand";
-import { openPath, save } from "./actions";
+import { controller, openPath, save } from "./actions";
 import { backend, type DocumentInfo } from "./backend";
 import { isDirty, useStore } from "./store";
 import { askUnsaved } from "./ui-bridge";
@@ -61,12 +61,29 @@ function savedAs(doc: DocumentInfo): void {
   useTabs.setState({ tabs: tabs.map((t) => (t.id === activeId ? { ...t, path: doc.path, name: doc.name } : t)) });
 }
 
-/** Closing the document (or a failed open) leaves the other tabs open: the next one shows. */
+/** Going home closes the window's tabs and split (closing one tab never goes through here). */
 function closedToHub(): void {
-  const { tabs, activeId, split } = useTabs.getState();
-  const rest = tabs.filter((t) => t.id !== activeId);
-  useTabs.setState({ tabs: rest, activeId: null, split: tidySplit(split.filter((t) => t !== activeId)) });
-  if (rest.length) setTimeout(() => void openPath(rest[0].path, true), 0);
+  useTabs.setState({ tabs: [], activeId: null, split: [] });
+}
+
+/** Where each tab was scrolled to and its zoom, so switching back lands in the same place. */
+const views = new Map<string, { scale: string; top: number; left: number }>();
+
+function rememberView(id: string | null): void {
+  const v = controller.pdfViewer;
+  if (!id || !v) return;
+  views.set(id, { scale: String(v.currentScaleValue), top: v.container.scrollTop, left: v.container.scrollLeft });
+}
+
+function restoreView(id: string): void {
+  const v = controller.pdfViewer;
+  const saved = views.get(id);
+  if (!v || !saved) return;
+  v.currentScaleValue = saved.scale;
+  requestAnimationFrame(() => {
+    v.container.scrollTop = saved.top;
+    v.container.scrollLeft = saved.left;
+  });
 }
 
 {
@@ -95,7 +112,9 @@ export async function focusTab(id: string): Promise<void> {
   const { activeId } = useTabs.getState();
   const tab = byId(id);
   if (!tab || id === activeId) return;
-  await openPath(tab.path);
+  rememberView(activeId);
+  await openPath(tab.path, false, true);
+  if (useTabs.getState().activeId === id) restoreView(id);
 }
 
 /** Closes a tab; the last one never closes (the window always shows a document). */

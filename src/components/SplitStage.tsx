@@ -1,8 +1,8 @@
+import { startPointerDrag } from "../pointerDrag";
 import { useState, type ReactNode } from "react";
 import { focusTab, swapPanes, useTabs } from "../tabs";
 import { SplitPane } from "./SplitPane";
 
-const DRAG_TYPE = "application/x-tantou-pane";
 
 /**
  * Lays out the editable document (`children`, the focused tab) and up to three
@@ -21,20 +21,7 @@ export function SplitStage({ children }: { children: ReactNode }) {
   const paneProps = (id: string, index: number) => ({
     style: { order: index },
     className: `split-pane${count === 3 && index === 2 ? " wide" : ""}${id === activeId && count > 1 ? " focused" : ""}${dropOn === id ? " drop" : ""}${count > 1 ? " has-head" : ""}`,
-    onDragOver: (e: React.DragEvent) => {
-      if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
-      e.preventDefault();
-      setDropOn(id);
-    },
-    onDragLeave: () => setDropOn((cur) => (cur === id ? null : cur)),
-    onDrop: (e: React.DragEvent) => {
-      const from = e.dataTransfer.getData(DRAG_TYPE);
-      setDropOn(null);
-      if (from) {
-        e.preventDefault();
-        swapPanes(from, id);
-      }
-    },
+    "data-pane-id": id,
   });
 
   const head = (id: string) => {
@@ -42,11 +29,10 @@ export function SplitStage({ children }: { children: ReactNode }) {
     return (
       <div
         className="split-head"
-        draggable
         title="Drag onto another pane to swap them"
-        onDragStart={(e) => {
-          e.dataTransfer.setData(DRAG_TYPE, id);
-          e.dataTransfer.effectAllowed = "move";
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          startPointerDrag(e, id, "data-pane-id", swapPanes, setDropOn);
         }}
       >
         {tab?.name}

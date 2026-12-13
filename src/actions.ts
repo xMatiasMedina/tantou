@@ -81,10 +81,10 @@ export async function confirmLeave(): Promise<boolean> {
   return true;
 }
 
-export async function openPath(path: string, discardChanges = false): Promise<void> {
+export async function openPath(path: string, discardChanges = false, quiet = false): Promise<void> {
   if (!discardChanges && !(await confirmLeave())) return;
   const name = path.split(/[\\/]/).pop() ?? path;
-  useStore.getState().setBusy("Opening…");
+  if (!quiet) useStore.getState().setBusy("Opening…");
   try {
     const info = await backend.openDocument(path);
     const bytes = await backend.documentBytes();
