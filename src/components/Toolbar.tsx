@@ -164,7 +164,7 @@ export function Toolbar() {
             <span className="tb-label">Draw</span>
           </ToggleButton>
         </Tip>
-        <Tip label="Insert a PNG or JPEG image; click it to move or resize">
+        <Tip label="Insert a PNG or JPEG image">
           <Button appearance="subtle" icon={<Image20Regular />} onClick={() => void insertImage()} disabled={disabled}>
             <span className="tb-label">Image</span>
           </Button>
@@ -179,7 +179,7 @@ export function Toolbar() {
             <span className="tb-label tb-label-secondary">Organize</span>
           </Button>
         </Tip>
-        <Tip label="Ask the AI assistant about this PDF (Ctrl+B)">
+        <Tip label="AI Assistant (Ctrl+B)">
           <ToggleButton appearance="subtle" icon={<Sparkle20Regular />} checked={assistantOpen} onClick={() => toggleAssistant()}>
             <span className="tb-label">Assistant</span>
           </ToggleButton>

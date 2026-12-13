@@ -379,6 +379,10 @@ textarea,
   .toolbar button:has(> .tb-label-secondary) {
     padding-inline: 5px;
   }
+  /* Fluent keeps the gap between icon and label after the label hides, pushing the icon left. */
+  .toolbar button:has(> .tb-label-secondary) > [class*="__icon"] {
+    margin-inline: 0;
+  }
 }
 
 @media (max-width: 1199px) {
@@ -387,6 +391,9 @@ textarea,
   }
   .toolbar button:has(> .tb-label) {
     padding-inline: 5px;
+  }
+  .toolbar button:has(> .tb-label) > [class*="__icon"] {
+    margin-inline: 0;
   }
 }
 
