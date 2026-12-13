@@ -2,9 +2,8 @@ import { startPointerDrag } from "../pointerDrag";
 import { Menu, MenuItem, MenuList, MenuPopover, Tooltip, type PositioningVirtualElement } from "@fluentui/react-components";
 import { Add20Regular, Dismiss12Regular, Dismiss20Regular, Pin20Regular, PinOff20Regular, SplitVertical20Regular } from "@fluentui/react-icons";
 import { useEffect, useState } from "react";
-import { openWithDialog } from "../actions";
 import { isDirty, useStore } from "../store";
-import { addToSplit, closeTab, focusTab, MAX_SPLIT, moveTab, removeFromSplit, togglePin, useTabs, type Tab } from "../tabs";
+import { addTabFromDialog, addToSplit, closeTab, focusTab, MAX_SPLIT, moveTab, removeFromSplit, togglePin, useTabs, type Tab } from "../tabs";
 import "../tabs.css";
 
 
@@ -78,14 +77,19 @@ export function TabBar() {
             </button>
           </Tooltip>
         ))}
-        {open.map((tab) => (
+        {open.map((tab) => {
+          // Tabs shown in the split are drawn as one fused tab, split by a thin bar.
+          const fused = split.includes(tab.id);
+          if (fused && open.find((t) => split.includes(t.id)) !== tab) return null;
+          const group = fused ? open.filter((t) => split.includes(t.id)) : [tab];
+          const tabs = group.map((tab, i) => (
           <div
             key={tab.id}
             role="tab"
             tabIndex={0}
             aria-selected={tab.id === activeId}
             title={tab.path}
-            className={`tab${tab.id === activeId ? " active" : ""}${split.includes(tab.id) ? " in-split" : ""}${dropOn === tab.id ? " drop" : ""}`}
+            className={`tab${tab.id === activeId ? " active" : ""}${fused ? " fused" : ""}${i > 0 ? " fused-next" : ""}${dropOn === tab.id ? " drop" : ""}`}
             onKeyDown={(e) => e.key === "Enter" && void focusTab(tab.id)}
             {...dragProps(tab)}
           >
@@ -107,9 +111,17 @@ export function TabBar() {
               </button>
             )}
           </div>
-        ))}
+          ));
+          return fused ? (
+            <div key="split-group" className="tab-group">
+              {tabs}
+            </div>
+          ) : (
+            tabs
+          );
+        })}
         <Tooltip content="Open a PDF in a new tab" relationship="label" withArrow>
-          <button type="button" className="tab-add" aria-label="Open a PDF in a new tab" onClick={() => void openWithDialog()}>
+          <button type="button" className="tab-add" aria-label="Open a PDF in a new tab" onClick={() => void addTabFromDialog()}>
             <Add20Regular />
           </button>
         </Tooltip>

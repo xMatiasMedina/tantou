@@ -10,6 +10,7 @@ import { recallView, rememberView } from "./viewMemory";
 import { backend, type DocumentInfo } from "./backend";
 import { isDirty, useStore } from "./store";
 import { askUnsaved } from "./ui-bridge";
+import { pickPdf } from "./host";
 
 export const MAX_SPLIT = 4;
 
@@ -86,6 +87,20 @@ function closedToHub(): void {
       closedToHub();
     },
   });
+}
+
+/** "+": picks a PDF and adds it as a tab next to the current one, without switching to it. */
+export async function addTabFromDialog(): Promise<void> {
+  const path = await pickPdf();
+  if (!path) return;
+  const s = useTabs.getState();
+  if (s.tabs.some((t) => samePath(t.path, path))) return;
+  const tab: Tab = { id: `tab-${nextId++}`, path, name: path.split(/[\\/]/).pop() ?? path, pinned: false };
+  const at = s.tabs.findIndex((t) => t.id === s.activeId);
+  const tabs = [...s.tabs];
+  tabs.splice(at < 0 ? tabs.length : at + 1, 0, tab);
+  useTabs.setState({ tabs: ordered(tabs) });
+  void loadPreviews();
 }
 
 /** Makes `id` the window's editable document (asks about unsaved changes first). */

@@ -316,3 +316,47 @@ body.pointer-dragging * {
   opacity: 1;
 }
 
+/* Tabs shown together in the split: one fused tab, each part still its own button. */
+.tab-group {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  isolation: isolate;
+}
+
+.tab-group::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 9px 9px 0 0;
+  background: rgb(28 24 24 / 82%);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 -2px 12px rgb(0 0 0 / 35%);
+  transform: perspective(10px) rotateX(1.6deg);
+  transform-origin: bottom;
+}
+
+.tab.fused::before,
+.tab.fused:hover::before {
+  background: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  transform: none;
+}
+
+.tab.fused.active::before {
+  background: rgb(255 255 255 / 12%);
+  border-radius: 7px 7px 0 0;
+}
+
+.tab.fused-next::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 1px;
+  background: rgb(255 255 255 / 30%);
+}
+
