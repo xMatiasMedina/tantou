@@ -107,16 +107,43 @@
   background: transparent;
 }
 
-.tab-pin:hover,
-.tab-pin.active {
-  background: rgb(255 255 255 / 8%);
+/* A pinned tab is a small tab of its own, in the same dark glass as the others and +,
+   so it stays visible over white pages. */
+.tab-pin {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  width: 30px;
+  margin-right: 2px;
+}
+
+.tab-pin::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 9px 9px 0 0;
+  background: rgb(28 24 24 / 82%);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 -2px 12px rgb(0 0 0 / 35%);
+  transform: perspective(10px) rotateX(1.6deg);
+  transform-origin: bottom;
+}
+
+.tab-pin:hover::before {
+  background: linear-gradient(rgb(46 40 40 / 88%), rgb(46 40 40 / 88%)), rgb(28 24 24 / 82%);
+}
+
+.tab-pin.active::before {
+  background: linear-gradient(rgb(62 54 54 / 94%), rgb(62 54 54 / 94%)), rgb(28 24 24 / 82%);
+  box-shadow: inset 0 2px 0 var(--accent), 0 -2px 12px rgb(0 0 0 / 35%);
 }
 
 .tab-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: rgb(255 255 255 / 55%);
+  background: rgb(255 255 255 / 70%);
 }
 
 .tab-pin.active .tab-dot {
@@ -375,8 +402,6 @@ body.pointer-dragging * {
   flex: 0 1 auto;
   min-width: 0;
 }
-
-.tab-pin,
 
 .tab {
   padding: 0 10px 0 16px;

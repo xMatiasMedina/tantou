@@ -145,13 +145,19 @@ export async function continueWork(fallbackPath: string | undefined): Promise<vo
   });
 }
 
+/** The tab added last and when: files added together (several picked, an Explorer selection)
+ *  line up after each other in the order they came, not each right after the current tab. */
+let lastAdded: { id: string; at: number } | null = null;
+
 /** Adds `path` as a tab next to the current one (or finds its tab); `focus` switches to it. */
 export async function addTab(path: string, focus = false): Promise<void> {
   const s = useTabs.getState();
   let tab = s.tabs.find((t) => samePath(t.path, path));
   if (!tab) {
     tab = { id: `tab-${nextId++}`, path, name: path.split(/[\\/]/).pop() ?? path, pinned: false };
-    const at = s.tabs.findIndex((t) => t.id === s.activeId);
+    const anchor = lastAdded && Date.now() - lastAdded.at < 5000 && s.tabs.some((t) => t.id === lastAdded?.id) ? lastAdded.id : s.activeId;
+    lastAdded = { id: tab.id, at: Date.now() };
+    const at = s.tabs.findIndex((t) => t.id === anchor);
     const tabs = [...s.tabs];
     tabs.splice(at < 0 ? tabs.length : at + 1, 0, tab);
     useTabs.setState({ tabs: ordered(tabs) });

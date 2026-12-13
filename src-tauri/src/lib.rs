@@ -29,7 +29,8 @@ pub fn run() {
             // This callback runs on the event loop; building a webview window there
             // deadlocks on Windows, so the routing runs on its own thread.
             let app = app.clone();
-            std::thread::spawn(move || window_manager::route(&app, files));
+            let ticket = window_manager::ticket();
+            std::thread::spawn(move || window_manager::route(&app, files, ticket));
         }))
         .plugin(
             tauri_plugin_window_state::Builder::new()

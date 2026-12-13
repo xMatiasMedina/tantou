@@ -21,4 +21,26 @@ export function applyGlass(glass: GlassColors | null | undefined): void {
   const root = document.documentElement.style;
   root.setProperty("--window-shade", glass.shade);
   root.setProperty("--window-tint", glass.tint ?? "transparent");
+  root.setProperty("--logo-hue", `${logoRotation(glass.tint)}deg`);
+}
+
+/** The logo's own red, measured on assets/logo.webp (median hue of its coloured pixels). */
+const LOGO_HUE = 3;
+
+/**
+ * How far to turn the logo's hue so it takes the accent's colour at full strength.
+ * A greyish accent (no clear hue) leaves the logo red.
+ */
+function logoRotation(tint: string | null): number {
+  const m = tint?.match(/rgb\((\d+)\s+(\d+)\s+(\d+)/);
+  if (!m) return 0;
+  const [r, g, b] = m.slice(1, 4).map((v) => Number(v) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const chroma = max - min;
+  if (max === 0 || chroma / max < 0.2) return 0;
+  let hue = max === r ? ((g - b) / chroma) % 6 : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4;
+  hue = (hue * 60 + 360) % 360;
+  const turn = (((hue - LOGO_HUE) % 360) + 540) % 360 - 180;
+  return Math.round(turn);
 }

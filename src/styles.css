@@ -113,6 +113,9 @@ textarea,
   width: auto;
   margin: -10px -6px -10px -10px;
   user-select: none;
+  /* Takes the window's accent colour (see glass.ts); a slight saturation boost keeps
+     a turned red as strong as the original. */
+  filter: hue-rotate(var(--logo-hue, 0deg)) saturate(1.08);
 }
 
 .hub-actions {

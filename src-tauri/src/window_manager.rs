@@ -7,7 +7,7 @@ use crate::glass::{self, Backdrop};
 use crate::session::Sessions;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -20,6 +20,21 @@ pub const OPEN_PENDING_EVENT: &str = "tantou://open-pending";
 const BACKGROUND: [u8; 3] = [0, 0, 0];
 
 static NEXT_WINDOW: AtomicU32 = AtomicU32::new(1);
+/// Set once the first launch's window exists. Launches forwarded before that (the rest of
+/// an Explorer selection, a moment behind the first) wait for it, so they join that window.
+static STARTED: AtomicBool = AtomicBool::new(false);
+/// Forwarded launches are numbered as they arrive and handled strictly in that order,
+/// so an Explorer selection's files become tabs in the order Explorer sent them.
+static NEXT_TICKET: AtomicU64 = AtomicU64::new(0);
+static SERVING: AtomicU64 = AtomicU64::new(0);
+
+/// Takes the next place in line; call where launches arrive in order (the event loop).
+pub fn ticket() -> u64 {
+    NEXT_TICKET.fetch_add(1, Ordering::AcqRel)
+}
+
+/// The longest a forwarded launch waits for the first window.
+const STARTUP_WAIT: Duration = Duration::from_secs(10);
 
 /// How soon after one launch another counts as part of the same Explorer selection:
 /// Explorer opens several selected PDFs as one launch per file, a moment apart.
@@ -120,6 +135,7 @@ fn solid_background() -> tauri::window::Color {
 pub fn open_initial(app: &AppHandle, files: Vec<PathBuf>) -> tauri::Result<()> {
     if files.is_empty() {
         create_window(app, None)?;
+        STARTED.store(true, Ordering::Release);
         return Ok(());
     }
     // Several files at once open in one window: the first shows, the rest become tabs.
@@ -129,6 +145,7 @@ pub fn open_initial(app: &AppHandle, files: Vec<PathBuf>) -> tauri::Result<()> {
         app.state::<PendingOpens>().push(window.label(), file);
     }
     app.state::<LastRoute>().set(window.label());
+    STARTED.store(true, Ordering::Release);
     Ok(())
 }
 
@@ -153,7 +170,17 @@ impl LastRoute {
 /// Handles a launch forwarded by a second instance (e.g. a double-clicked PDF).
 /// Files of one launch, or of launches a moment apart (an Explorer selection), go to one
 /// window: the first file opens there and the rest become its tabs.
-pub fn route(app: &AppHandle, files: Vec<PathBuf>) {
+pub fn route(app: &AppHandle, files: Vec<PathBuf>, ticket: u64) {
+    // Runs on its own thread, so waiting here blocks nothing else.
+    let waiting = Instant::now();
+    while (!STARTED.load(Ordering::Acquire) || SERVING.load(Ordering::Acquire) != ticket) && waiting.elapsed() < STARTUP_WAIT {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    route_files(app, files);
+    SERVING.fetch_max(ticket + 1, Ordering::AcqRel);
+}
+
+fn route_files(app: &AppHandle, files: Vec<PathBuf>) {
     if files.is_empty() {
         match idle_window(app).or_else(|| app.webview_windows().into_keys().next()) {
             Some(label) => focus(app, &label),
