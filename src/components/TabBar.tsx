@@ -1,7 +1,7 @@
 import { startPointerDrag } from "../pointerDrag";
 import { Menu, MenuItem, MenuList, MenuPopover, Tooltip, type PositioningVirtualElement } from "@fluentui/react-components";
 import { Add20Regular, Dismiss12Regular, Dismiss20Regular, Pin20Regular, PinOff20Regular, SplitVertical20Regular } from "@fluentui/react-icons";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isDirty, useStore } from "../store";
 import { addTabFromDialog, addToSplit, closeTab, focusTab, MAX_SPLIT, moveTab, removeFromSplit, togglePin, useTabs, type Tab } from "../tabs";
 import "../tabs.css";
@@ -21,6 +21,25 @@ export function TabBar() {
   const [menu, setMenu] = useState<{ x: number; y: number; tab: Tab } | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const single = tabs.length < 2;
+  // Tabs that don't fit scroll, fading out at the edge where more are hidden.
+  const stripRef = useRef<HTMLDivElement>(null);
+  const [fades, setFades] = useState({ left: false, right: false });
+  const measureFades = useCallback(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setFades((f) => (f.left === left && f.right === right ? f : { left, right }));
+  }, []);
+  useEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(measureFades);
+    observer.observe(el);
+    [...el.children].forEach((c) => observer.observe(c));
+    measureFades();
+    return () => observer.disconnect();
+  }, [tabs, split, measureFades]);
   // The bar slides away until the pointer comes near the bottom edge of the window.
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -53,7 +72,9 @@ export function TabBar() {
   return (
     <nav className={`tabbar${shown || menu || dropOn ? " shown" : ""}`} aria-label="Open documents">
       <div
-        className="tabbar-strip"
+        ref={stripRef}
+        onScroll={measureFades}
+        className={`tabbar-strip${fades.left ? " fade-left" : ""}${fades.right ? " fade-right" : ""}`}
         role="tablist"
         // The wheel scrolls the tabs sideways once they no longer fit.
         onWheel={(e) => {
@@ -120,19 +141,20 @@ export function TabBar() {
           </div>
           ));
           return fused ? (
-            <div key="split-group" className="tab-group">
+            // Shrinks like separate tabs would, but never past the point its parts start to overlap.
+            <div key="split-group" className="tab-group" style={{ minWidth: group.length * 90 + 20 }}>
               {tabs}
             </div>
           ) : (
             tabs
           );
         })}
-        <Tooltip content="Open a PDF in a new tab" relationship="label" withArrow>
-          <button type="button" className="tab-add" aria-label="Open a PDF in a new tab" onClick={() => void addTabFromDialog()}>
-            <Add20Regular />
-          </button>
-        </Tooltip>
       </div>
+      <Tooltip content="Open a PDF in a new tab" relationship="label" withArrow>
+        <button type="button" className="tab-add" aria-label="Open a PDF in a new tab" onClick={() => void addTabFromDialog()}>
+          <Add20Regular />
+        </button>
+      </Tooltip>
 
       <Menu open={menu !== null} onOpenChange={(_, d) => !d.open && setMenu(null)} positioning={{ target: menu ? pointTarget(menu.x, menu.y) : undefined, position: "above", align: "start" }}>
         <MenuPopover>

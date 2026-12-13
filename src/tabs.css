@@ -139,26 +139,7 @@
   background: #fff;
 }
 
-.tab-add {
-  backdrop-filter: blur(14px);
-  box-shadow: 0 -2px 12px rgb(0 0 0 / 35%);
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 30px;
-  height: 28px;
-  margin: 0 0 1px 6px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: rgb(28 24 24 / 82%);
-  color: rgb(255 255 255 / 85%);
-}
 
-.tab-add:hover {
-  background: rgb(62 54 54 / 94%);
-  color: #fff;
-}
 
 /* Split view. */
 .split-grid {
@@ -379,9 +360,6 @@ body.pointer-dragging * {
 }
 
 .tab-pin,
-.tab-add {
-  flex: none;
-}
 
 .tab {
   padding: 0 10px 0 16px;
@@ -391,11 +369,65 @@ body.pointer-dragging * {
   flex: none;
 }
 
-/* When the tabs scroll, + stays pinned at the end of the bar. */
+/* Room at both ends so the tabs sit centred; + sits outside the scrolling strip. */
+.tabbar {
+  padding: 0 6%;
+  gap: 8px;
+}
+
+.tabbar-strip.fade-right {
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.tabbar-strip.fade-left {
+  mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
+}
+
+.tabbar-strip.fade-left.fade-right {
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+
+/* + is a small tab of its own, with the same /‾\ shape. */
 .tab-add {
-  position: sticky;
-  right: 0;
-  z-index: 2;
-  box-shadow: -10px 0 10px rgb(0 0 0 / 45%);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 30px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgb(255 255 255 / 85%);
+  pointer-events: auto;
+}
+
+.tab-add::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 9px 9px 0 0;
+  background: rgb(28 24 24 / 82%);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 -2px 12px rgb(0 0 0 / 35%);
+  transform: perspective(10px) rotateX(1.6deg);
+  transform-origin: bottom;
+  transition: background-color 120ms;
+}
+
+.tab-add:hover {
+  color: #fff;
+}
+
+.tab-add:hover::before {
+  background: rgb(62 54 54 / 94%);
+}
+
+/* The fused split tab's sloped ends cut into its first and last parts without this room. */
+.tab-group {
+  padding: 0 10px;
 }
 
