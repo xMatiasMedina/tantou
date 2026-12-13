@@ -324,7 +324,11 @@ body.pointer-dragging * {
   inset: 0;
   z-index: -1;
   border-radius: 9px 9px 0 0;
-  background: rgb(28 24 24 / 82%);
+  /* The focused part is lit by the group's own background, from --lit-a to --lit-b
+     (set by TabBar), so it follows the sloped ends and nothing is drawn over the tab. */
+  background:
+    linear-gradient(to right, transparent var(--lit-a, 0px), var(--accent) var(--lit-a, 0px), var(--accent) var(--lit-b, 0px), transparent var(--lit-b, 0px)) top / 100% 2px no-repeat,
+    linear-gradient(to right, rgb(28 24 24 / 82%) var(--lit-a, 0px), rgb(62 54 54 / 94%) var(--lit-a, 0px), rgb(62 54 54 / 94%) var(--lit-b, 0px), rgb(28 24 24 / 82%) var(--lit-b, 0px));
   backdrop-filter: blur(14px);
   box-shadow: 0 -2px 12px rgb(0 0 0 / 35%);
   transform: perspective(10px) rotateX(1.6deg);
@@ -337,28 +341,6 @@ body.pointer-dragging * {
   backdrop-filter: none;
   box-shadow: none;
   transform: none;
-}
-
-/* The focused part of a fused tab is lit like an active tab across its whole side:
-   from the group's sloped end up to the | (a middle part spans bar to bar). */
-.tab.fused.active::before {
-  inset: 0;
-  border-radius: 0;
-  background: rgb(62 54 54 / 94%);
-  box-shadow: inset 0 2px 0 var(--accent);
-  transform: none;
-}
-
-.tab-group > .tab.fused.active:first-child::before {
-  left: -10px;
-  border-top-left-radius: 9px;
-  clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%);
-}
-
-.tab-group > .tab.fused.active:last-child::before {
-  right: -10px;
-  border-top-right-radius: 9px;
-  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 100%, 0 100%);
 }
 
 .tab.fused-next::after {

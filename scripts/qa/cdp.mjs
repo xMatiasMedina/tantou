@@ -69,6 +69,9 @@ try {
     if (!at) throw new Error(`nothing visible matches ${selector} ${text ?? ""}`);
     await mouse(at.x, at.y);
     console.log("tapped", selector, text ?? "", Math.round(at.x), Math.round(at.y));
+  } else if (cmd === "raw") {
+    // node cdp.mjs <port> raw <Domain.method> '<json params>'
+    console.log(JSON.stringify(await send(args[0], JSON.parse(args[1] ?? "{}"))));
   } else if (cmd === "hover") {
     await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: Number(args[0]), y: Number(args[1]) });
     console.log("hovered");

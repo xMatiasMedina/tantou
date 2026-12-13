@@ -14,6 +14,16 @@ function pointTarget(x: number, y: number): PositioningVirtualElement {
 }
 
 /** The document tabs, along the bottom of the window. */
+/**
+ * Where the fused tab lights its focused part: the part's share of the width between the
+ * group's 10 px end padding, reaching the sloped end when it is the first or last part.
+ */
+function litRange(index: number, parts: number): React.CSSProperties {
+  if (index < 0) return {};
+  const edge = (i: number) => (i <= 0 ? "0px" : i >= parts ? "100%" : `calc(10px + (100% - 20px) * ${i} / ${parts})`);
+  return { "--lit-a": edge(index), "--lit-b": edge(index + 1) } as React.CSSProperties;
+}
+
 export function TabBar() {
   const tabs = useTabs((s) => s.tabs);
   const activeId = useTabs((s) => s.activeId);
@@ -147,7 +157,7 @@ export function TabBar() {
           ));
           return fused ? (
             // Shrinks like separate tabs would, but never past the point its parts start to overlap.
-            <div key="split-group" className="tab-group" style={{ minWidth: group.length * 90 + 20 }}>
+            <div key="split-group" className="tab-group" style={{ minWidth: group.length * 90 + 20, ...litRange(group.findIndex((t) => t.id === activeId), group.length) }}>
               {tabs}
             </div>
           ) : (
