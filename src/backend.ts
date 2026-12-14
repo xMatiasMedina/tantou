@@ -39,7 +39,7 @@ export interface BackendError {
 export type Matrix = [number, number, number, number, number, number];
 
 export type EditOp =
-  | { kind: "text"; pageIndex: number; matrix: Matrix; fontSize: number; lineHeight: number; color: [number, number, number]; lines: string[] }
+  | { kind: "text"; pageIndex: number; matrix: Matrix; fontSize: number; lineHeight: number; color: [number, number, number]; lines: string[]; font?: FontFile }
   | { kind: "image"; pageIndex: number; matrix: Matrix; png: string }
   | { kind: "ink"; pageIndex: number; matrix: Matrix; color: [number, number, number]; width: number; strokes: number[][] }
   | { kind: "rotate"; pageIndex: number; degrees: number }
@@ -48,7 +48,37 @@ export type EditOp =
   | { kind: "highlight"; pageIndex: number; quads: number[][]; color: [number, number, number] }
   | { kind: "recolorAnnotation"; pageIndex: number; annotation: [number, number]; color: [number, number, number] }
   | { kind: "removeAnnotation"; pageIndex: number; annotation: [number, number] }
-  | { kind: "replaceText"; pageIndex?: number; find: string; replace: string };
+  | { kind: "replaceText"; pageIndex?: number; find: string; replace: string; font?: FontFile }
+  | { kind: "restyleText"; pageIndex?: number; only?: string; font: FontFile }
+  | { kind: "removeImage"; pageIndex: number; index: number }
+  | { kind: "swapColor"; pageIndex?: number; from: [number, number, number]; to: [number, number, number]; tolerance?: number; target?: "all" | "fill" | "stroke" }
+  | { kind: "pageBackground"; pageIndex?: number; color: [number, number, number] };
+
+/** What a document is made of (rects in PDF points from the bottom-left corner). */
+export interface Inventory {
+  images: { pageIndex: number; index: number; rect: [number, number, number, number]; pixelWidth: number; pixelHeight: number }[];
+  colors: { color: string; text: number; fill: number; stroke: number }[];
+  fonts: { font: string; runs: number }[];
+}
+
+/** A font file on disk, one face of it. */
+export interface FontFile {
+  path: string;
+  index: number;
+  /** For a weight of a variable font, such as [["wght", 700]]. */
+  variations?: [string, number][];
+}
+
+/** Just the file part of a font, as the engine takes it. */
+export const fontFile = (f: FontFile): FontFile => ({ path: f.path, index: f.index, variations: f.variations ?? [] });
+
+export interface FontInfo extends FontFile {
+  family: string;
+  style: string;
+  bold: boolean;
+  italic: boolean;
+  source: "windows" | "downloaded";
+}
 
 /** Where added pages go. */
 /** Where added pages go; `after` is a page number counted from 1. */
@@ -163,6 +193,18 @@ export interface Backend {
   agentCancel(requestId: string): Promise<void>;
   agentToolResult(callId: string, ok: boolean, text: string): Promise<void>;
   agentEndConversation(conversation: string): Promise<void>;
+  /** Installed and downloaded fonts whose family contains `query`. */
+  fontsList(query?: string): Promise<FontInfo[]>;
+  /** Downloads a Google Fonts family and returns its faces. */
+  fontsDownload(family: string): Promise<FontInfo[]>;
+  /** A face that shows all of `text`: from `family` when given, else a common one. */
+  fontsPick(text: string, family?: string, bold?: boolean, italic?: boolean): Promise<FontInfo | null>;
+  /** The bytes of a listed font file. */
+  fontsBytes(path: string): Promise<Uint8Array>;
+  /** The images, colours and fonts of a page, or of every page. */
+  documentInventory(pageIndex?: number): Promise<Inventory>;
+  /** An image file's bytes, from a path or an http(s) address. */
+  imageFetch(source: string): Promise<Uint8Array>;
 }
 
 export const isTauri = "__TAURI_INTERNALS__" in window;
@@ -215,6 +257,12 @@ const tauriBackend: Backend = {
   agentCancel: (requestId) => invoke("agent_cancel", { requestId }),
   agentToolResult: (callId, ok, text) => invoke("agent_tool_result", { callId, ok, text }),
   agentEndConversation: (conversation) => invoke("agent_end_conversation", { conversation }),
+  fontsList: (query) => invoke("fonts_list", { query: query ?? null }),
+  fontsDownload: (family) => invoke("fonts_download", { family }),
+  fontsPick: (text, family, bold, italic) => invoke("fonts_pick", { text, family: family ?? null, bold: bold ?? null, italic: italic ?? null }),
+  fontsBytes: async (path) => bytes(await invoke<ArrayBuffer>("fonts_bytes", { path })),
+  documentInventory: (pageIndex) => invoke("document_inventory", { pageIndex: pageIndex ?? null }),
+  imageFetch: async (source) => bytes(await invoke<ArrayBuffer>("image_fetch", { source })),
 };
 
 /** Browser stand-in: serves /qa/sample.pdf and keeps recents in memory. Edits are no-ops. */
@@ -269,6 +317,16 @@ function createFakeBackend(): Backend {
     openDefaultAppsSettings: async () => false,
     ...createFakeAi(),
     ...createFakeAgents(),
+    fontsList: async () => [],
+    fontsPick: async () => null,
+    fontsBytes: async () => new Uint8Array(),
+    documentInventory: async () => ({ images: [], colors: [], fonts: [] }),
+    imageFetch: async () => {
+      throw { kind: "ai", message: "Images can be added in the app, not in the browser preview." } satisfies BackendError;
+    },
+    fontsDownload: async () => {
+      throw { kind: "ai", message: "Fonts work in the app, not in the browser preview." } satisfies BackendError;
+    },
   };
 }
 

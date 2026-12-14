@@ -510,3 +510,85 @@ mod tests {
         assert!(write_atomically(&target, b"x").is_err());
     }
 }
+
+/// The images, colours and fonts of one page or of the whole document.
+#[tauri::command]
+pub async fn document_inventory(
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+    page_index: Option<u32>,
+) -> Result<tantou_engine::Inventory, AppError> {
+    let session = sessions.get(window.label())?;
+    blocking(move || {
+        Ok(tantou_engine::inventory(
+            &session.bytes,
+            page_index,
+            session.password.as_deref(),
+        )?)
+    })
+    .await
+}
+
+/// Images larger than this aren't read.
+const MAX_IMAGE: u64 = 40 * 1024 * 1024;
+const IMAGE_TYPES: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif"];
+
+/// The bytes of an image file on disk or on the web (http or https).
+#[tauri::command]
+pub async fn image_fetch(source: String) -> Result<Response, AppError> {
+    let source = source.trim().to_string();
+    let fail = |m: String| AppError::Ai(m);
+    if source.starts_with("http://") || source.starts_with("https://") {
+        let http = reqwest::Client::builder()
+            .user_agent(concat!("Tantou/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|e| fail(format!("Couldn't download the image: {e}")))?;
+        let response = http
+            .get(&source)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|e| fail(format!("Couldn't download the image: {e}")))?;
+        if response.content_length().is_some_and(|n| n > MAX_IMAGE) {
+            return Err(fail("The image is too large (over 40 MB).".into()));
+        }
+        let kind = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        if !kind.starts_with("image/") {
+            return Err(fail(format!("That address isn't an image (it is {kind}).")));
+        }
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|e| fail(format!("Couldn't download the image: {e}")))?;
+        return Ok(Response::new(bytes.to_vec()));
+    }
+    let path = std::path::PathBuf::from(&source);
+    let extension = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if !IMAGE_TYPES.contains(&extension.as_str()) {
+        return Err(fail(format!(
+            "Only image files can be added ({}).",
+            IMAGE_TYPES.join(", ")
+        )));
+    }
+    blocking(move || {
+        let size = std::fs::metadata(&path)
+            .map_err(|e| fail(format!("Couldn't open {}: {e}", path.display())))?
+            .len();
+        if size > MAX_IMAGE {
+            return Err(fail("The image is too large (over 40 MB).".into()));
+        }
+        std::fs::read(&path)
+            .map(Response::new)
+            .map_err(|e| fail(format!("Couldn't read {}: {e}", path.display())))
+    })
+    .await
+}

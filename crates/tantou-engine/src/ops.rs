@@ -65,6 +65,42 @@ pub enum EditOp {
         find: String,
         /// The text to put in its place; may be empty to remove the words.
         replace: String,
+        /// Draw the new words in this font instead of changing the codes in
+        /// place: the old words are taken out (the rest of the line stays
+        /// where it was) and the new ones drawn at their place, size and colour.
+        #[serde(default)]
+        font: Option<crate::FontFile>,
+    },
+    /// Draws existing text again in another font, at the same place, size
+    /// and colour. Without `pageIndex` every page; with `only`, just text
+    /// whose PDF font name contains it (ignoring case).
+    RestyleText {
+        #[serde(default)]
+        page_index: Option<u32>,
+        #[serde(default)]
+        only: Option<String>,
+        font: crate::FontFile,
+    },
+    /// Takes an image off a page (`index` as in [`crate::list_images`]).
+    RemoveImage { page_index: u32, index: u32 },
+    /// Paints colours close to `from` in `to` instead. Without `pageIndex`
+    /// every page. `tolerance` (0–1 per channel) defaults to 0.02.
+    SwapColor {
+        #[serde(default)]
+        page_index: Option<u32>,
+        from: [f64; 3],
+        to: [f64; 3],
+        #[serde(default)]
+        tolerance: Option<f64>,
+        #[serde(default)]
+        target: crate::ColorTarget,
+    },
+    /// Paints the whole page in `color`, under its content. Without
+    /// `pageIndex` every page.
+    PageBackground {
+        #[serde(default)]
+        page_index: Option<u32>,
+        color: [f64; 3],
     },
 }
 
@@ -97,10 +133,13 @@ pub struct TextStamp {
     pub line_height: f64,
     /// Fill colour, RGB components in 0..=1 (values outside are clamped).
     pub color: [f64; 3],
-    /// The lines to draw, top to bottom. Every character must pass
-    /// [`crate::is_winansi_encodable`] and line breaks are not allowed inside
-    /// a line.
+    /// The lines to draw, top to bottom. Line breaks are not allowed inside
+    /// a line. With the built-in font every character must pass
+    /// [`crate::is_winansi_encodable`]; with `font`, the font must have it.
     pub lines: Vec<String>,
+    /// A TrueType or OpenType font to embed; the built-in Helvetica when absent.
+    #[serde(default)]
+    pub font: Option<crate::FontFile>,
 }
 
 /// A PNG image drawn on a page; transparency is kept through a soft mask.

@@ -1,8 +1,9 @@
 // What the assistant may do to the open document. Every change lands as an
 // ordinary unsaved edit (undo with Ctrl+Z, nothing is written until Save),
 // exactly as if the user had made it with the toolbar.
-import { addBlankPage, controller, deletePage, replaceText, rotatePage } from "../actions";
-import type { AiToolCall } from "../backend";
+import { addBlankPage, changeDocument, controller, deletePage, replaceText, rotatePage } from "../actions";
+import { backend, errorMessage, fontFile, type AiToolCall, type EditOp, type FontInfo } from "../backend";
+import { loadFontFace } from "../pdf/render";
 import { newId, useStore } from "../store";
 import { documentPages, findText } from "./documentText";
 import { fillField, listFields } from "./formFields";
@@ -37,6 +38,22 @@ export async function runTool(call: AiToolCall): Promise<ToolOutcome> {
         return await addText(args);
       case "replace_text":
         return await replace(args);
+      case "list_fonts":
+        return await listFonts(args.query);
+      case "download_font":
+        return await downloadFont(str(args.family, "family"));
+      case "inspect_document":
+        return await inspect(args.page);
+      case "change_font":
+        return await changeFont(args);
+      case "add_image":
+        return await addImage(args);
+      case "remove_image":
+        return await removeImage(args);
+      case "change_color":
+        return await changeColor(args);
+      case "set_page_background":
+        return await pageBackground(args);
       case "list_form_fields":
         return await listFormFields();
       case "fill_form_field":
@@ -159,8 +176,10 @@ async function addText(args: Record<string, unknown>): Promise<ToolOutcome> {
   const x = Math.min(Math.max(num(args.x, "x"), 0), Math.max(0, width - PAGE_MARGIN));
   const y = Math.min(Math.max(num(args.y, "y"), 0), Math.max(0, height - fontSize));
   const maxChars = Math.max(8, Math.floor((width - x - PAGE_MARGIN) / (fontSize * AVERAGE_GLYPH)));
+  const font = await chosenFont(args, text);
+  if (font) await loadFontFace(font);
   const id = newId();
-  useStore.getState().addItem({ id, kind: "text", page: n - 1, x, y, text: wrap(text, maxChars), fontSize, color }, false);
+  useStore.getState().addItem({ id, kind: "text", page: n - 1, x, y, text: wrap(text, maxChars), fontSize, color, ...(font ? { font } : {}) }, false);
   controller.goToPage(n);
   return { summary: `Added "${shorten(text)}" on page ${n}`, data: { ok: true, page: n, x, y } };
 }
@@ -194,14 +213,227 @@ async function blankPage(position: unknown): Promise<ToolOutcome> {
   return { summary: `Added a blank page at the ${at}`, data: { ok: true, pageCount: pageCount() } };
 }
 
+/** The font add_text or replace_text asked for, checked against `text`; undefined when none was asked. */
+async function chosenFont(args: Record<string, unknown>, text: string): Promise<FontInfo | undefined> {
+  if (typeof args.font !== "string" || !args.font.trim()) return undefined;
+  const family = args.font.trim();
+  const font = await backend.fontsPick(text, family, args.bold === true, args.italic === true);
+  if (font) return font;
+  const known = await backend.fontsList(family);
+  throw new ToolError(
+    known.length
+      ? `the font ${family} doesn't have every character of "${shorten(text)}". Pick another with list_fonts.`
+      : `the font ${family} isn't installed. Check list_fonts, or get it with download_font if it's a Google font.`,
+  );
+}
+
+/** A family name from a PDF font name such as "TimesNewRomanPS-BoldMT". */
+function familyFromPdfName(name: string): { family: string; bold: boolean; italic: boolean } {
+  const base = name.split(/[-,]/)[0].replace(/(PSMT|PS|MT)$/, "");
+  return {
+    family: base.replace(/([a-z])([A-Z])/g, "$1 $2"),
+    bold: /bold|black|heavy/i.test(name),
+    italic: /italic|oblique/i.test(name),
+  };
+}
+
 async function replace(args: Record<string, unknown>): Promise<ToolOutcome> {
   const find = str(args.find, "find");
   if (typeof args.replace !== "string") throw new ToolError('"replace" must be some text (or "" to delete).');
+  const newText = args.replace;
   const n = args.page === undefined || args.page === null ? null : checkPage(int(args.page, "page"));
-  await replaceText(find, args.replace, n === null ? undefined : n - 1);
+  const pageIndex = n === null ? undefined : n - 1;
   const where = n === null ? "" : ` on page ${n}`;
-  const summary = args.replace ? `Replaced "${find}" with "${args.replace}"${where}` : `Deleted "${find}"${where}`;
-  return { summary, data: { ok: true } };
+  const done = (font?: FontInfo) => {
+    const how = font ? ` (in ${font.family})` : "";
+    return {
+      summary: newText ? `Replaced "${find}" with "${newText}"${where}${how}` : `Deleted "${find}"${where}`,
+      data: { ok: true, ...(font ? { font: font.family } : {}) },
+    };
+  };
+  const asked = await chosenFont(args, newText || find);
+  if (asked) {
+    await replaceText(find, newText, pageIndex, asked);
+    return done(asked);
+  }
+  try {
+    await replaceText(find, newText, pageIndex);
+    return done();
+  } catch (error) {
+    // The PDF's font lacks letters: redraw in the closest installed font.
+    const missing = /its font \((.+?)\) doesn't have all the letters/.exec(errorMessage(error));
+    if (!missing) throw error;
+    const like = familyFromPdfName(missing[1].split(", ")[0]);
+    const font = (await backend.fontsPick(newText, like.family, like.bold, like.italic).catch(() => null)) ?? (await backend.fontsPick(newText).catch(() => null));
+    if (!font) throw error;
+    await replaceText(find, newText, pageIndex, font);
+    return done(font);
+  }
+}
+
+/** An optional page number as a 0-based index (undefined = every page). */
+function optionalPage(value: unknown): number | undefined {
+  return value === undefined || value === null ? undefined : checkPage(int(value, "page")) - 1;
+}
+
+function rgb(value: unknown, name: string): [number, number, number] {
+  const text = typeof value === "string" ? value.trim() : "";
+  const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(text);
+  if (!m) throw new ToolError(`"${name}" must be a hex colour such as #1f3a93.`);
+  const hex = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+  return [0, 2, 4].map((i) => Math.round((parseInt(hex.slice(i, i + 2), 16) / 255) * 1000) / 1000) as [number, number, number];
+}
+
+const where = (pageIndex: number | undefined) => (pageIndex === undefined ? "" : ` on page ${pageIndex + 1}`);
+
+/** Runs engine edits on what is already in the PDF; reports the engine's reason on failure. */
+async function change(label: string, ops: EditOp[]): Promise<void> {
+  try {
+    await changeDocument(label, ops);
+  } catch (error) {
+    throw new ToolError(errorMessage(error));
+  }
+}
+
+async function inspect(page: unknown): Promise<ToolOutcome> {
+  const pageIndex = optionalPage(page);
+  const found = await backend.documentInventory(pageIndex);
+  const sizes = await documentPages();
+  const images = found.images.slice(0, 200).map((im) => {
+    const height = sizes[im.pageIndex]?.height ?? 792;
+    const [x0, y0, x1, y1] = im.rect;
+    const r = (v: number) => Math.round(v * 10) / 10;
+    return { page: im.pageIndex + 1, index: im.index, x: r(x0), y: r(height - y1), width: r(x1 - x0), height: r(y1 - y0), pixels: `${im.pixelWidth}×${im.pixelHeight}` };
+  });
+  const parts = [`${found.images.length === 1 ? "1 image" : `${found.images.length} images`}`, `${found.colors.length} colours`, `${found.fonts.length === 1 ? "1 font" : `${found.fonts.length} fonts`}`];
+  return {
+    summary: `Looked at ${pageIndex === undefined ? "the document" : `page ${pageIndex + 1}`}: ${parts.join(", ")}`,
+    data: { images, unsavedImages: unsavedImages(pageIndex), colors: found.colors.slice(0, 60), fonts: found.fonts.slice(0, 60) },
+  };
+}
+
+/** Images added in this session and not yet saved into the PDF. */
+function unsavedImages(pageIndex?: number) {
+  const r = (v: number) => Math.round(v);
+  return useStore
+    .getState()
+    .items.filter((it) => it.kind === "image" && (pageIndex === undefined || it.page === pageIndex))
+    .map((it) => (it.kind === "image" ? { id: it.id, page: it.page + 1, x: r(it.x), y: r(it.y), width: r(it.w), height: r(it.h) } : null));
+}
+
+async function changeFont(args: Record<string, unknown>): Promise<ToolOutcome> {
+  const pageIndex = optionalPage(args.page);
+  const only = typeof args.only === "string" && args.only.trim() ? args.only.trim() : undefined;
+  const pages = await documentPages();
+  const sample = (pageIndex === undefined ? pages : [pages[pageIndex]]).map((p) => p?.text ?? "").join(" ").replace(/\s+/g, "").slice(0, 4000);
+  const font = await chosenFont({ ...args, font: str(args.font, "font") }, sample || "Aa");
+  if (!font) throw new ToolError('"font" is needed.');
+  await change("Changing the font…", [{ kind: "restyleText", pageIndex, only, font: fontFile(font) }]);
+  const which = only ? `text in ${only}` : "the text";
+  return { summary: `Changed ${which}${where(pageIndex)} to ${font.family} ${font.style}`, data: { ok: true, font: font.family, style: font.style } };
+}
+
+/** Turns any image the window can show into a PNG data URL, with its size. */
+async function toPng(data: Uint8Array): Promise<{ src: string; width: number; height: number }> {
+  const url = URL.createObjectURL(new Blob([data as BlobPart]));
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new ToolError("that file isn't an image this app can read."));
+      img.src = url;
+    });
+    const scale = Math.min(1, 4000 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round((img.naturalWidth || 300) * scale));
+    canvas.height = Math.max(1, Math.round((img.naturalHeight || 150) * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new ToolError("the image couldn't be drawn.");
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return { src: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function addImage(args: Record<string, unknown>): Promise<ToolOutcome> {
+  const n = checkPage(int(args.page, "page"));
+  const source = str(args.source, "source");
+  let data: Uint8Array;
+  try {
+    data = await backend.imageFetch(source);
+  } catch (error) {
+    throw new ToolError(errorMessage(error));
+  }
+  const png = await toPng(data);
+  const size = (await documentPages())[n - 1];
+  const pageWidth = size?.width ?? 612;
+  const pageHeight = size?.height ?? 792;
+  const ratio = png.height / png.width;
+  let w = args.width === undefined ? NaN : num(args.width, "width");
+  let h = args.height === undefined ? NaN : num(args.height, "height");
+  if (Number.isNaN(w) && Number.isNaN(h)) w = Math.min(200, pageWidth - 2 * PAGE_MARGIN);
+  if (Number.isNaN(w)) w = h / ratio;
+  if (Number.isNaN(h)) h = w * ratio;
+  w = Math.max(4, Math.min(w, pageWidth));
+  h = Math.max(4, Math.min(h, pageHeight));
+  const x = Math.min(Math.max(args.x === undefined ? (pageWidth - w) / 2 : num(args.x, "x"), 0), Math.max(0, pageWidth - w));
+  const y = Math.min(Math.max(args.y === undefined ? (pageHeight - h) / 2 : num(args.y, "y"), 0), Math.max(0, pageHeight - h));
+  useStore.getState().addItem({ id: newId(), kind: "image", page: n - 1, x, y, w, h, src: png.src }, false);
+  controller.goToPage(n);
+  const r = (v: number) => Math.round(v);
+  return { summary: `Added an image on page ${n}`, data: { ok: true, page: n, x: r(x), y: r(y), width: r(w), height: r(h) } };
+}
+
+async function removeImage(args: Record<string, unknown>): Promise<ToolOutcome> {
+  if (typeof args.id === "string") {
+    const item = useStore.getState().items.find((it) => it.id === args.id && it.kind === "image");
+    if (!item) throw new ToolError(`there is no unsaved image ${args.id}.`);
+    useStore.getState().removeItem(item.id);
+    return { summary: `Removed the image added on page ${item.page + 1}`, data: { ok: true } };
+  }
+  const n = checkPage(int(args.page, "page"));
+  const index = int(args.index, "index");
+  await change("Removing the image…", [{ kind: "removeImage", pageIndex: n - 1, index }]);
+  return { summary: `Removed image ${index} on page ${n}`, data: { ok: true, note: "Image indexes on this page have moved down by one." } };
+}
+
+async function changeColor(args: Record<string, unknown>): Promise<ToolOutcome> {
+  const from = rgb(args.from, "from");
+  const to = rgb(args.to, "to");
+  const pageIndex = optionalPage(args.page);
+  const target = args.target === "fill" || args.target === "stroke" ? args.target : "all";
+  const tolerance = args.tolerance === undefined ? undefined : Math.min(1, Math.max(0, num(args.tolerance, "tolerance")));
+  await change("Changing colours…", [{ kind: "swapColor", pageIndex, from, to, target, ...(tolerance === undefined ? {} : { tolerance }) }]);
+  return { summary: `Changed ${String(args.from)} to ${String(args.to)}${where(pageIndex)}`, data: { ok: true } };
+}
+
+async function pageBackground(args: Record<string, unknown>): Promise<ToolOutcome> {
+  const color = rgb(args.color, "color");
+  const pageIndex = optionalPage(args.page);
+  await change("Painting the background…", [{ kind: "pageBackground", pageIndex, color }]);
+  return { summary: `Painted the background ${String(args.color)}${pageIndex === undefined ? " on every page" : where(pageIndex)}`, data: { ok: true } };
+}
+
+async function listFonts(query: unknown): Promise<ToolOutcome> {
+  const faces = await backend.fontsList(typeof query === "string" ? query : undefined);
+  const families = new Map<string, { styles: string[]; downloaded: boolean }>();
+  for (const f of faces) {
+    const entry = families.get(f.family) ?? { styles: [], downloaded: f.source === "downloaded" };
+    if (!entry.styles.includes(f.style)) entry.styles.push(f.style);
+    families.set(f.family, entry);
+  }
+  const list = [...families].map(([family, e]) => ({ family, styles: e.styles, ...(e.downloaded ? { downloaded: true } : {}) }));
+  return {
+    summary: `Listed ${list.length === 1 ? "1 font" : `${list.length} fonts`}`,
+    data: { fonts: list.slice(0, 300), ...(list.length > 300 ? { truncated: true } : {}) },
+  };
+}
+
+async function downloadFont(family: string): Promise<ToolOutcome> {
+  const faces = await backend.fontsDownload(family);
+  const name = faces[0]?.family ?? family;
+  return { summary: `Downloaded the font ${name}`, data: { ok: true, family: name, styles: faces.map((f) => f.style) } };
 }
 
 async function rotate(n: number, degrees: number): Promise<ToolOutcome> {

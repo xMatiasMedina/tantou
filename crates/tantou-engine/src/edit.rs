@@ -8,6 +8,7 @@ use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
 
 use crate::content::{self, StackBalance};
 use crate::error::structure;
+use crate::font::{Embedded, FontFile};
 use crate::ops::{EditOp, ImageStamp, InkStamp, TextStamp};
 use crate::pagetree::{self, PageTree};
 use crate::replace;
@@ -34,6 +35,8 @@ struct Overlay {
     operators: Vec<u8>,
     /// Name of our Helvetica in the page's `/Font`, once added.
     font_name: Option<String>,
+    /// Names of embedded fonts in the page's `/Font`, by index in `Editor::fonts`.
+    embedded_names: BTreeMap<usize, String>,
 }
 
 /// Applies ops in order to one document.
@@ -44,6 +47,8 @@ pub(crate) struct Editor<'a> {
     overlays: BTreeMap<ObjectId, Overlay>,
     tree_changed: bool,
     uses_soft_masks: bool,
+    /// Fonts embedded by this edit, written by `finish`.
+    fonts: Vec<(FontFile, Embedded)>,
 }
 
 impl<'a> Editor<'a> {
@@ -56,6 +61,7 @@ impl<'a> Editor<'a> {
             overlays: BTreeMap::new(),
             tree_changed: false,
             uses_soft_masks: false,
+            fonts: Vec::new(),
         })
     }
 
@@ -92,8 +98,119 @@ impl<'a> Editor<'a> {
                 page_index,
                 find,
                 replace,
-            } => self.replace_text(*page_index, find, replace),
+                font,
+            } => self.replace_text(*page_index, find, replace, font.as_ref()),
+            EditOp::RestyleText {
+                page_index,
+                only,
+                font,
+            } => self.restyle_text(*page_index, only.as_deref(), font),
+            EditOp::RemoveImage { page_index, index } => {
+                let page = self.page_id(*page_index)?;
+                crate::images::remove(self.doc, page, *page_index, *index)
+            }
+            EditOp::SwapColor {
+                page_index,
+                from,
+                to,
+                tolerance,
+                target,
+            } => {
+                let mut forms = std::collections::BTreeSet::new();
+                let mut count = 0;
+                for index in self.page_list(*page_index)? {
+                    let page = self.page_id(index)?;
+                    let tolerance = tolerance.unwrap_or(0.02).clamp(0.0, 1.0);
+                    count += crate::colors::swap(
+                        self.doc, page, *from, *to, tolerance, *target, &mut forms,
+                    )?;
+                }
+                if count == 0 {
+                    return Err(EngineError::NothingToChange(format!(
+                        "Nothing is painted in {}.",
+                        crate::colors::hex(*from)
+                    )));
+                }
+                Ok(())
+            }
+            EditOp::PageBackground { page_index, color } => {
+                for index in self.page_list(*page_index)? {
+                    let page = self.page_id(index)?;
+                    crate::colors::background(self.doc, page, *color)?;
+                }
+                Ok(())
+            }
         }
+    }
+
+    /// One page, or every page.
+    fn page_list(&self, page_index: Option<u32>) -> Result<Vec<u32>, EngineError> {
+        Ok(match page_index {
+            Some(index) => {
+                self.page_id(index)?;
+                vec![index]
+            }
+            None => (0..u32::try_from(self.tree.pages.len()).unwrap_or(u32::MAX)).collect(),
+        })
+    }
+
+    fn restyle_text(
+        &mut self,
+        page_index: Option<u32>,
+        only: Option<&str>,
+        font: &FontFile,
+    ) -> Result<(), EngineError> {
+        let embedded = self.embedded(font)?;
+        let mut restyled = 0;
+        let mut missing: Vec<char> = Vec::new();
+        for index in self.page_list(page_index)? {
+            let page = self.page_id(index)?;
+            // Check every letter before changing the page.
+            let found = replace::edit_text(self.doc, page, &replace::Action::Inspect)?;
+            if found.font_uses.is_empty() {
+                continue;
+            }
+            let result = replace::edit_text(self.doc, page, &replace::Action::Restyle { only })?;
+            for (placement, text) in result.restyled {
+                // Letters the new font lacks keep a gap rather than failing the page.
+                let shown: String = text
+                    .chars()
+                    .filter(|c| {
+                        let ok = self.fonts[embedded].1.encode(&c.to_string()).is_ok();
+                        if !ok && !missing.contains(c) {
+                            missing.push(*c);
+                        }
+                        ok
+                    })
+                    .collect();
+                if shown.trim().is_empty() {
+                    continue;
+                }
+                self.stamp_text(&TextStamp {
+                    page_index: index,
+                    matrix: placement.matrix,
+                    font_size: placement.font_size,
+                    line_height: placement.font_size,
+                    color: placement.color,
+                    lines: vec![shown],
+                    font: Some(font.clone()),
+                })?;
+                restyled += 1;
+            }
+        }
+        if restyled == 0 {
+            return Err(EngineError::NothingToChange(match only {
+                Some(only) => format!("No editable text uses a font named like \"{only}\"."),
+                None => "There is no editable text to change.".into(),
+            }));
+        }
+        if !missing.is_empty() {
+            let letters: String = missing.iter().take(20).collect();
+            return Err(EngineError::Font(format!(
+                "The font has no {letters:?}: choose a font that covers them."
+            )));
+        }
+        Ok(())
     }
 
     fn replace_text(
@@ -101,11 +218,17 @@ impl<'a> Editor<'a> {
         page_index: Option<u32>,
         find: &str,
         replace: &str,
+        font: Option<&FontFile>,
     ) -> Result<(), EngineError> {
         if find.is_empty() {
             return Err(EngineError::TextNotReplaced(
                 "There is no text to look for.".into(),
             ));
+        }
+        // Check the font and its letters before touching any page.
+        if let Some(file) = font {
+            let index = self.embedded(file)?;
+            self.fonts[index].1.encode(replace)?;
         }
         let pages: Vec<u32> = match page_index {
             Some(index) => {
@@ -115,11 +238,31 @@ impl<'a> Editor<'a> {
             None => (0..u32::try_from(self.tree.pages.len()).unwrap_or(u32::MAX)).collect(),
         };
         let (mut replaced, mut missing) = (0, 0);
+        let mut missing_in: Vec<String> = Vec::new();
         for index in pages {
             let page = self.page_id(index)?;
-            let result = replace::replace_on_page(self.doc, page, find, replace)?;
+            let result = replace::replace_on_page(self.doc, page, find, replace, font.is_some())?;
             replaced += result.replaced;
             missing += result.missing_letters;
+            for name in result.missing_in {
+                if !missing_in.contains(&name) {
+                    missing_in.push(name);
+                }
+            }
+            if replace.is_empty() {
+                continue;
+            }
+            for placement in result.placements {
+                self.stamp_text(&TextStamp {
+                    page_index: index,
+                    matrix: placement.matrix,
+                    font_size: placement.font_size,
+                    line_height: placement.font_size,
+                    color: placement.color,
+                    lines: vec![replace.to_string()],
+                    font: font.cloned(),
+                })?;
+            }
         }
         if replaced > 0 {
             return Ok(());
@@ -129,7 +272,10 @@ impl<'a> Editor<'a> {
             |i| format!("page {}", i.saturating_add(1)),
         );
         Err(EngineError::TextNotReplaced(if missing > 0 {
-            format!("\"{find}\" is on {place}, but its font doesn't have all the letters of \"{replace}\" (the PDF only carries the letters it used), so it can't be changed in place.")
+            format!(
+                "\"{find}\" is on {place}, but its font ({}) doesn't have all the letters of \"{replace}\": the PDF only carries the letters it used. Give a font to draw the new words in.",
+                missing_in.join(", ")
+            )
         } else {
             format!("\"{find}\" wasn't found as editable text on {place}. It may be split into separate pieces, part of an image, or in a font that can't be edited.")
         }))
@@ -137,6 +283,9 @@ impl<'a> Editor<'a> {
 
     /// Writes the overlay streams and fixes up the page tree.
     pub(crate) fn finish(self) -> Result<(), EngineError> {
+        for (_, font) in self.fonts {
+            font.write(self.doc)?;
+        }
         for overlay in self.overlays.into_values() {
             let stream = self
                 .doc
@@ -178,16 +327,32 @@ impl<'a> Editor<'a> {
         if stamp.color.iter().any(|c| !c.is_finite()) {
             return Err(EngineError::InvalidStamp("colour is not a number".into()));
         }
-        let lines = stamp
-            .lines
-            .iter()
-            .map(|line| winansi::encode_line(line))
-            .collect::<Result<Vec<_>, _>>()?;
         let page = self.page_id(stamp.page_index)?;
-        if lines.iter().all(Vec::is_empty) {
-            return Ok(());
-        }
-        let font = self.page_font(page)?;
+        let (lines, font) = match &stamp.font {
+            Some(file) => {
+                let index = self.embedded(file)?;
+                let lines = stamp
+                    .lines
+                    .iter()
+                    .map(|line| self.fonts[index].1.encode(line))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if lines.iter().all(Vec::is_empty) {
+                    return Ok(());
+                }
+                (lines, self.page_embedded_font(page, index)?)
+            }
+            None => {
+                let lines = stamp
+                    .lines
+                    .iter()
+                    .map(|line| winansi::encode_line(line))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if lines.iter().all(Vec::is_empty) {
+                    return Ok(());
+                }
+                (lines, self.page_font(page)?)
+            }
+        };
 
         let [r, g, b] = stamp.color.map(|c| content::num(c.clamp(0.0, 1.0)));
         let mut ops = String::new();
@@ -329,6 +494,34 @@ impl<'a> Editor<'a> {
         }
     }
 
+    /// The index in `fonts` of `file`, loading it on first use.
+    fn embedded(&mut self, file: &FontFile) -> Result<usize, EngineError> {
+        if let Some(index) = self.fonts.iter().position(|(f, _)| f == file) {
+            return Ok(index);
+        }
+        let font = Embedded::load(self.doc, file)?;
+        self.fonts.push((file.clone(), font));
+        Ok(self.fonts.len() - 1)
+    }
+
+    /// The resource name of embedded font `index` on `page`, adding it on first use.
+    fn page_embedded_font(&mut self, page: ObjectId, index: usize) -> Result<String, EngineError> {
+        let id = self.fonts[index].1.id;
+        let doc = &mut *self.doc;
+        let overlay = match self.overlays.entry(page) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(wrap_page(doc, page)?),
+        };
+        if let Some(name) = overlay.embedded_names.get(&index) {
+            return Ok(name.clone());
+        }
+        let fonts = page_resource_dict(doc, page, b"Font")?;
+        let name = unique_name(fonts, FONT_PREFIX);
+        fonts.set(name.as_str(), Object::Reference(id));
+        overlay.embedded_names.insert(index, name.clone());
+        Ok(name)
+    }
+
     /// The resource name of our Helvetica on `page`, adding it on first use.
     fn page_font(&mut self, page: ObjectId) -> Result<String, EngineError> {
         let font = match self.font {
@@ -413,6 +606,7 @@ fn wrap_page(doc: &mut Document, page: ObjectId) -> Result<Overlay, EngineError>
         stream: overlay_id,
         operators: restore.into_bytes(),
         font_name: None,
+        embedded_names: BTreeMap::new(),
     })
 }
 

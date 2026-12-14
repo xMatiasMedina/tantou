@@ -1,7 +1,7 @@
 // Rendering outside the main viewer: thumbnails, print pages, and the edit
 // operations the Rust engine writes into the file.
 import { AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist";
-import type { EditOp } from "../backend";
+import { backend, fontFile, type EditOp, type FontInfo } from "../backend";
 import type { InkItem, OverlayItem, TextItem } from "../store";
 import { baselineOffsetEm, frameToMatrix, imageMatrix, isWinAnsi, LINE_HEIGHT, TEXT_FONT, textMatrix } from "./geometry";
 import { inkCurves, inkSvgPath } from "./ink";
@@ -46,9 +46,36 @@ function textLines(item: TextItem): string[] {
   return item.text.replace(/\t/g, "    ").replace(/\s+$/, "").split("\n");
 }
 
+const loadedFaces = new Set<string>();
+
+/** Makes a downloaded font usable on screen (installed ones already are). */
+export async function loadFontFace(font: FontInfo): Promise<void> {
+  if (font.source !== "downloaded" || loadedFaces.has(font.path)) return;
+  loadedFaces.add(font.path);
+  try {
+    const data = await backend.fontsBytes(font.path);
+    const variable = (font.variations ?? []).length > 0;
+    const face = new FontFace(font.family.replace(/"/g, ""), data as Uint8Array<ArrayBuffer>, {
+      weight: variable ? "100 900" : font.bold ? "700" : "400",
+      style: font.italic ? "italic" : "normal",
+    });
+    document.fonts.add(await face.load());
+  } catch {
+    loadedFaces.delete(font.path);
+  }
+}
+
+/** The CSS font of a text item: its chosen font, else the built-in one. */
+export function cssFont(font: FontInfo | undefined): { fontFamily: string; fontWeight: number; fontStyle: string } {
+  if (!font) return { fontFamily: TEXT_FONT, fontWeight: 400, fontStyle: "normal" };
+  const weight = font.variations?.find(([axis]) => axis === "wght")?.[1] ?? (font.bold ? 700 : 400);
+  return { fontFamily: `"${font.family.replace(/"/g, "")}", ${TEXT_FONT}`, fontWeight: weight, fontStyle: font.italic ? "italic" : "normal" };
+}
+
 /** Draws text exactly as the editor lays it out: same font, line height and baseline. */
-function drawText(ctx: CanvasRenderingContext2D, lines: string[], fontSize: number, color: string, x: number, y: number, k: number) {
-  ctx.font = `${fontSize * k}px ${TEXT_FONT}`;
+function drawText(ctx: CanvasRenderingContext2D, lines: string[], fontSize: number, color: string, x: number, y: number, k: number, font?: FontInfo) {
+  const css = cssFont(font);
+  ctx.font = `${css.fontStyle} ${css.fontWeight} ${fontSize * k}px ${css.fontFamily}`;
   ctx.fillStyle = color;
   ctx.textBaseline = "alphabetic";
   const baseline = baselineOffsetEm() * fontSize;
@@ -125,8 +152,16 @@ export async function buildEditOps(doc: PDFDocumentProxy, items: OverlayItem[]):
       continue;
     }
     const lines = textLines(item);
-    if (!lines.join("").trim()) continue;
-    if (isWinAnsi(lines.join("\n"))) {
+    const joined = lines.join("\n");
+    if (!joined.trim()) continue;
+    // A chosen font, or for text the built-in font can't show, an installed
+    // font that has every character; real text either way.
+    let font: FontInfo | null = null;
+    if (item.font || !isWinAnsi(joined)) {
+      const pick = (family?: string) => backend.fontsPick(joined, family, item.font?.bold, item.font?.italic).catch(() => null);
+      font = (item.font ? await pick(item.font.family) : null) ?? (await pick());
+    }
+    if (font || isWinAnsi(joined)) {
       const baseline = item.y + baselineOffsetEm() * item.fontSize;
       ops.push({
         kind: "text",
@@ -136,6 +171,7 @@ export async function buildEditOps(doc: PDFDocumentProxy, items: OverlayItem[]):
         lineHeight: item.fontSize * LINE_HEIGHT,
         color: hexToRgb(item.color),
         lines,
+        ...(font ? { font: fontFile(font) } : {}),
       });
     } else {
       const { png, w, h } = rasterizeText(lines, item.fontSize, item.color);
@@ -187,7 +223,7 @@ export async function printDocument(doc: PDFDocumentProxy, items: OverlayItem[],
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvas, viewport, intent: "print", annotationMode: AnnotationMode.ENABLE_STORAGE }).promise;
     for (const item of items.filter((it) => it.page === n - 1)) {
-      if (item.kind === "text") drawText(ctx, textLines(item), item.fontSize, item.color, item.x, item.y, k);
+      if (item.kind === "text") drawText(ctx, textLines(item), item.fontSize, item.color, item.x, item.y, k, item.font);
       else if (item.kind === "ink") drawInk(ctx, item, k);
       else if (item.kind === "highlight") drawHighlight(ctx, item.rects, item.color, k);
       else ctx.drawImage(await loadImage(item.src), item.x * k, item.y * k, item.w * k, item.h * k);

@@ -12,17 +12,24 @@
 
 mod annot;
 mod append;
+mod colors;
 mod content;
 mod document;
 mod edit;
 mod error;
+mod font;
 mod image;
+mod images;
 mod ops;
+mod pagecontent;
 mod pagetree;
 mod replace;
 mod winansi;
 
+pub use colors::{ColorTarget, ColorUse};
 pub use error::EngineError;
+pub use font::FontFile;
+pub use images::PageImage;
 pub use ops::{AppendSource, EditOp, HighlightStamp, ImageStamp, InkStamp, InsertAt, TextStamp};
 
 /// Number of pages.
@@ -115,6 +122,72 @@ pub fn insert_with_password(
     let mut doc = document::load_with_password(pdf, password)?;
     append::insert_all(&mut doc, sources, at)?;
     document::save(&mut doc)
+}
+
+/// Text a page shows, by PDF font name: how many text runs use each font.
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FontUse {
+    /// The font's name in the PDF, without a subset tag.
+    pub font: String,
+    /// Text-showing operations in it.
+    pub runs: u32,
+}
+
+/// What a document is made of: its images, colours and fonts, per page
+/// (`page_index` given) or for the whole document.
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Inventory {
+    pub images: Vec<PageImage>,
+    pub colors: Vec<ColorUse>,
+    pub fonts: Vec<FontUse>,
+}
+
+/// Lists the images, colours and fonts of one page, or of every page.
+///
+/// # Errors
+/// Loading errors as in [`page_count`]; [`EngineError::PageOutOfRange`].
+pub fn inventory(
+    pdf: &[u8],
+    page_index: Option<u32>,
+    password: Option<&str>,
+) -> Result<Inventory, EngineError> {
+    let mut doc = document::load_with_password(pdf, password)?;
+    let tree = pagetree::walk(&doc)?;
+    let count = u32::try_from(tree.pages.len()).unwrap_or(u32::MAX);
+    let pages: Vec<u32> = match page_index {
+        Some(i) if i < count => vec![i],
+        Some(i) => {
+            return Err(EngineError::PageOutOfRange {
+                page_index: i,
+                page_count: count,
+            })
+        }
+        None => (0..count).collect(),
+    };
+    let mut result = Inventory {
+        images: Vec::new(),
+        colors: Vec::new(),
+        fonts: Vec::new(),
+    };
+    for index in pages {
+        let page = tree.pages[index as usize].id;
+        result.images.extend(images::list(&doc, page, index));
+        colors::list(&doc, page, &mut result.colors);
+        let found = replace::edit_text(&mut doc, page, &replace::Action::Inspect)?;
+        for (font, runs) in found.font_uses {
+            match result.fonts.iter_mut().find(|f| f.font == font) {
+                Some(f) => f.runs += runs,
+                None => result.fonts.push(FontUse { font, runs }),
+            }
+        }
+    }
+    result
+        .colors
+        .sort_by_key(|a| std::cmp::Reverse(a.text + a.fill + a.stroke));
+    result.fonts.sort_by_key(|a| std::cmp::Reverse(a.runs));
+    Ok(result)
 }
 
 /// True when every character can be drawn with built-in Helvetica +

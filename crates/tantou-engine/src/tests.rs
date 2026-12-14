@@ -194,6 +194,7 @@ fn ctm_at_last(content: &str, operator: &str) -> [f64; 6] {
 
 fn text(page_index: u32, lines: &[&str], e: f64, f: f64) -> EditOp {
     EditOp::Text(TextStamp {
+        font: None,
         page_index,
         matrix: [1.0, 0.0, 0.0, 1.0, e, f],
         font_size: 14.0,
@@ -1660,6 +1661,7 @@ fn replace(page_index: Option<u32>, find: &str, replace: &str) -> EditOp {
         page_index,
         find: find.into(),
         replace: replace.into(),
+        font: None,
     }
 }
 
@@ -1820,4 +1822,260 @@ fn replace_text_should_reencode_two_byte_identity_fonts() {
     )
     .expect("replace");
     assert_eq!(shown_strings(&out), vec![vec![0, 1, 0, 5, 0, 3, 0, 6]]);
+}
+
+// ---- Embedded fonts ----
+
+/// A Windows font, when this machine has it (the tests skip otherwise).
+fn system_font(file: &str, index: u32) -> Option<FontFile> {
+    let path = format!("C:\\Windows\\Fonts\\{file}");
+    std::path::Path::new(&path).is_file().then_some(FontFile {
+        path,
+        index,
+        variations: Vec::new(),
+    })
+}
+
+fn text_in(font: FontFile, line: &str) -> EditOp {
+    EditOp::Text(TextStamp {
+        page_index: 0,
+        matrix: [1.0, 0.0, 0.0, 1.0, 72.0, 600.0],
+        font_size: 14.0,
+        line_height: 16.0,
+        color: [0.0, 0.0, 0.0],
+        lines: vec![line.into()],
+        font: Some(font),
+    })
+}
+
+fn extracted(bytes: &[u8]) -> String {
+    load(bytes).extract_text(&[1]).expect("text")
+}
+
+#[test]
+fn text_in_an_embedded_font_should_extract_back() {
+    for (file, index, line) in [
+        ("arial.ttf", 0, "Hello, Tantou"),
+        ("msgothic.ttc", 0, "年末調整のお知らせ"),
+        ("NotoSansJP-VF.ttf", 0, "日本語テキスト"),
+    ] {
+        let Some(font) = system_font(file, index) else {
+            continue;
+        };
+        let out = apply_edits(&pdf(&pages(1)), &[text_in(font, line)]).expect(file);
+        let text = extracted(&out);
+        assert!(text.contains(line), "{file}: {text:?}");
+        let doc = load(&out);
+        let type0 = doc
+            .objects
+            .values()
+            .filter_map(|o| o.as_dict().ok())
+            .find(|d| d.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Type0"))
+            .expect("a Type0 font");
+        assert_eq!(
+            type0.get(b"Encoding").and_then(Object::as_name).ok(),
+            Some(&b"Identity-H"[..])
+        );
+    }
+}
+
+#[test]
+fn a_subset_should_be_much_smaller_than_the_font() {
+    let Some(font) = system_font("msgothic.ttc", 0) else {
+        return;
+    };
+    let size = std::fs::metadata(&font.path).expect("font").len();
+    let out = apply_edits(&pdf(&pages(1)), &[text_in(font, "年末調整")]).expect("stamp");
+    assert!((out.len() as u64) < size / 20, "{} of {size}", out.len());
+}
+
+#[test]
+fn a_letter_the_font_lacks_should_be_named() {
+    let Some(font) = system_font("arial.ttf", 0) else {
+        return;
+    };
+    let error =
+        apply_edits(&pdf(&pages(1)), &[text_in(font, "漢")]).expect_err("arial has no kanji");
+    assert_eq!(error.code(), "characterNotInFont");
+    assert!(error.to_string().contains('漢'), "{error}");
+}
+
+#[test]
+fn replace_text_with_a_font_should_redraw_the_words_and_keep_the_rest_in_place() {
+    let Some(font) = system_font("arial.ttf", 0) else {
+        return;
+    };
+    let op = EditOp::ReplaceText {
+        page_index: Some(0),
+        find: "Page".into(),
+        replace: "Seite".into(),
+        font: Some(font),
+    };
+    let out = apply_edits(&pdf(&pages(1)), &[op]).expect("redraw");
+    let text = extracted(&out);
+    assert!(text.contains("Seite") && !text.contains("Page"), "{text:?}");
+    // The old word became a gap of four Courier letters (4 × 600).
+    let content = page_content(&load(&out), 0);
+    assert!(content.contains("[-2400.0( 1)] TJ"), "{content}");
+}
+
+#[test]
+fn a_variable_font_should_embed_the_weight_asked_for() {
+    let Some(mut font) = system_font("NotoSansJP-VF.ttf", 0) else {
+        return;
+    };
+    font.variations = vec![("wght".into(), 700.0)];
+    let out = apply_edits(&pdf(&pages(1)), &[text_in(font, "太字のテキスト")]).expect("bold");
+    assert!(extracted(&out).contains("太字のテキスト"));
+    let doc = load(&out);
+    let named = doc
+        .objects
+        .values()
+        .filter_map(|o| o.as_dict().ok())
+        .any(|d| {
+            d.get(b"BaseFont")
+                .and_then(Object::as_name)
+                .is_ok_and(|n| String::from_utf8_lossy(n).ends_with("-wght700"))
+        });
+    assert!(named, "the font name should carry the weight");
+}
+
+#[test]
+fn images_should_be_listed_where_they_are_drawn_and_removed() {
+    let with_image = apply_edits(
+        &pdf(&pages(2)),
+        &[image(1, [200.0, 0.0, 0.0, 100.0, 50.0, 60.0])],
+    )
+    .expect("image");
+    let found = inventory(&with_image, None, None)
+        .expect("inventory")
+        .images;
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].page_index, found[0].rect),
+        (1, [50.0, 60.0, 250.0, 160.0])
+    );
+    let removed = apply_edits(
+        &with_image,
+        &[EditOp::RemoveImage {
+            page_index: 1,
+            index: 0,
+        }],
+    )
+    .expect("remove");
+    assert!(inventory(&removed, None, None)
+        .expect("inventory")
+        .images
+        .is_empty());
+}
+
+#[test]
+fn removing_a_missing_image_should_say_how_many_there_are() {
+    let error = apply_edits(
+        &pdf(&pages(1)),
+        &[EditOp::RemoveImage {
+            page_index: 0,
+            index: 0,
+        }],
+    )
+    .unwrap_err();
+    assert_eq!(error.code(), "nothingToChange");
+}
+
+fn red_text() -> Vec<u8> {
+    pdf(&Fixture {
+        pages: 1,
+        prefix: Some("1 0 0 rg "),
+        ..Fixture::default()
+    })
+}
+
+#[test]
+fn colours_should_be_listed_with_their_text() {
+    let colors = inventory(&red_text(), Some(0), None)
+        .expect("inventory")
+        .colors;
+    assert_eq!(colors[0].color, "#ff0000");
+    assert_eq!((colors[0].text, colors[0].fill), (1, 1));
+}
+
+#[test]
+fn swapping_a_colour_should_repaint_it() {
+    let op = EditOp::SwapColor {
+        page_index: None,
+        from: [1.0, 0.0, 0.0],
+        to: [0.0, 0.0, 1.0],
+        tolerance: None,
+        target: ColorTarget::All,
+    };
+    let out = apply_edits(&red_text(), &[op]).expect("swap");
+    let colors = inventory(&out, None, None).expect("inventory").colors;
+    assert!(colors.iter().any(|c| c.color == "#0000ff" && c.text == 1));
+    assert!(!colors.iter().any(|c| c.color == "#ff0000"));
+}
+
+#[test]
+fn swapping_black_should_also_repaint_text_with_no_colour_set() {
+    let op = EditOp::SwapColor {
+        page_index: Some(0),
+        from: [0.0, 0.0, 0.0],
+        to: [0.0, 0.5, 0.0],
+        tolerance: None,
+        target: ColorTarget::Fill,
+    };
+    let out = apply_edits(&pdf(&pages(1)), &[op]).expect("swap");
+    let colors = inventory(&out, None, None).expect("inventory").colors;
+    assert_eq!(colors[0].color, "#008000");
+}
+
+#[test]
+fn swapping_a_colour_nothing_uses_should_fail() {
+    let op = EditOp::SwapColor {
+        page_index: None,
+        from: [0.2, 0.4, 0.6],
+        to: [0.0, 0.0, 1.0],
+        tolerance: None,
+        target: ColorTarget::All,
+    };
+    assert_eq!(
+        apply_edits(&red_text(), &[op]).unwrap_err().code(),
+        "nothingToChange"
+    );
+}
+
+#[test]
+fn a_page_background_should_be_painted_under_the_content() {
+    let op = EditOp::PageBackground {
+        page_index: Some(0),
+        color: [1.0, 1.0, 0.8],
+    };
+    let out = apply_edits(&pdf(&pages(1)), &[op]).expect("background");
+    let doc = load(&out);
+    let content = page_content(&doc, 0);
+    let fill = content.find("re f").expect("background fill");
+    assert!(fill < content.find("Page 1").expect("text"), "{content}");
+    assert!(content.contains("0 0 595 842 re"), "{content}");
+}
+
+#[test]
+fn restyled_text_should_be_drawn_in_the_new_font_at_its_place() {
+    let Some(font) = system_font("arial.ttf", 0) else {
+        return;
+    };
+    let before = inventory(&pdf(&pages(1)), None, None)
+        .expect("inventory")
+        .fonts;
+    assert_eq!(before[0].font, "Courier");
+    let op = EditOp::RestyleText {
+        page_index: None,
+        only: None,
+        font,
+    };
+    let out = apply_edits(&pdf(&pages(1)), &[op]).expect("restyle");
+    assert!(extracted(&out).contains("Page 1"));
+    let fonts = inventory(&out, None, None).expect("inventory").fonts;
+    assert!(
+        fonts.iter().any(|f| f.font.starts_with("ArialMT")),
+        "{fonts:?}"
+    );
 }

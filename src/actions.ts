@@ -3,7 +3,7 @@
 // backend and the pdf.js controller. Components only call these.
 import { ask } from "@tauri-apps/plugin-dialog";
 import { InvalidPDFException } from "pdfjs-dist";
-import { backend, errorMessage, type EditOp, type PagePosition, type PageRange } from "./backend";
+import { backend, errorMessage, fontFile, type EditOp, type FontFile, type PagePosition, type PageRange } from "./backend";
 import * as host from "./host";
 import { DocumentController, OpenCancelled, type FindStatus, type ViewState } from "./pdf/controller";
 import { displayToBase, LINE_HEIGHT } from "./pdf/geometry";
@@ -218,10 +218,15 @@ export const editAnnotations = (label: string, ops: EditOp[]) => pageOperation(l
  * unsaved change. Unlike the toolbar's actions it throws, so the assistant
  * can tell the user why nothing changed.
  */
-export async function replaceText(find: string, replace: string, pageIndex?: number): Promise<void> {
-  useStore.getState().setBusy("Replacing text…");
+export async function replaceText(find: string, replace: string, pageIndex?: number, font?: FontFile): Promise<void> {
+  await changeDocument("Replacing text…", [{ kind: "replaceText", pageIndex, find, replace, ...(font ? { font: fontFile(font) } : {}) }]);
+}
+
+/** Changes what is already in the PDF as one unsaved change; throws when it can't. */
+export async function changeDocument(label: string, ops: EditOp[]): Promise<void> {
+  useStore.getState().setBusy(label);
   try {
-    await commitEdits([{ kind: "replaceText", pageIndex, find, replace }]);
+    await commitEdits(ops);
     const bytes = await backend.documentBytes();
     useStore.getState().resetEdits();
     useStore.getState().markPagesDirty();

@@ -68,9 +68,26 @@ pub enum EngineError {
         error: Box<EngineError>,
     },
 
+    /// A font file can't be read, parsed or embedded; the text says why.
+    #[error("{0}")]
+    Font(String),
+
+    /// The chosen font has no glyph for a character of the text.
+    #[error("The font {font} has no {character:?} character.")]
+    CharacterNotInFont {
+        /// The character.
+        character: char,
+        /// The font's name.
+        font: String,
+    },
+
     /// A text replacement found nothing it could change; the text says why.
     #[error("{0}")]
     TextNotReplaced(String),
+
+    /// An edit found nothing to change; the text says why.
+    #[error("{0}")]
+    NothingToChange(String),
 
     /// Writing the output failed (not expected when writing to memory).
     #[error("The PDF couldn't be saved.")]
@@ -95,6 +112,9 @@ impl EngineError {
             Self::InvalidImage(_) => "invalidImage",
             Self::AppendSource { error, .. } => error.code(),
             Self::TextNotReplaced(_) => "textNotReplaced",
+            Self::NothingToChange(_) => "nothingToChange",
+            Self::Font(_) => "font",
+            Self::CharacterNotInFont { .. } => "characterNotInFont",
             Self::Save(_) => "save",
         }
     }

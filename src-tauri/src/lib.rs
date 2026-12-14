@@ -7,6 +7,7 @@ mod agent;
 mod ai;
 mod commands;
 mod error;
+mod fonts;
 mod glass;
 mod icon_tint;
 mod launch;
@@ -48,6 +49,10 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             app.manage(Recents::new(RecentStore::load(&data_dir)));
             app.manage(ai::AiState::new(&app.path().app_config_dir()?));
+            app.manage(fonts::FontState::new(
+                &app.path().app_config_dir()?,
+                &app.path().app_local_data_dir()?,
+            ));
             app.manage(agent::AgentState::new(
                 &app.path().app_config_dir()?,
                 &app.path().app_local_data_dir()?,
@@ -98,6 +103,12 @@ pub fn run() {
             agent::agent_cancel,
             agent::agent_tool_result,
             agent::agent_end_conversation,
+            fonts::fonts_list,
+            fonts::fonts_download,
+            fonts::fonts_pick,
+            fonts::fonts_bytes,
+            commands::document_inventory,
+            commands::image_fetch,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| {

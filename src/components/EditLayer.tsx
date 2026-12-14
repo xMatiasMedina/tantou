@@ -6,7 +6,8 @@ import { Delete16Regular, FontDecrease20Regular, FontIncrease20Regular, ReOrderD
 import { useEffect, useLayoutEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { controller, pageBaseSize } from "../actions";
-import { LINE_HEIGHT, overlayTransform, TEXT_FONT } from "../pdf/geometry";
+import { LINE_HEIGHT, overlayTransform } from "../pdf/geometry";
+import { cssFont } from "../pdf/render";
 import { inkCurves, inkSvgPath } from "../pdf/ink";
 import { INK_COLORS } from "../palette";
 import { useStore, type ImageItem, type InkItem, type OverlayItem, type TextItem } from "../store";
@@ -130,7 +131,7 @@ function TextBox({ item, k, selected }: { item: TextItem; k: number; selected: b
         role="textbox"
         aria-multiline="true"
         aria-label="Added text"
-        style={{ fontSize: item.fontSize * k, color: item.color, fontFamily: TEXT_FONT, lineHeight: LINE_HEIGHT }}
+        style={{ fontSize: item.fontSize * k, color: item.color, ...cssFont(item.font), lineHeight: LINE_HEIGHT }}
         onFocus={() => {
           edited.current = false;
           select(item.id);

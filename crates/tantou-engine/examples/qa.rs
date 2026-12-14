@@ -252,6 +252,7 @@ fn busy_content(title: &str, rect: (i64, i64, i64, i64)) -> String {
 
 fn text_op(page: u32, m: [f64; 6], size: f64, lines: &[&str]) -> EditOp {
     EditOp::Text(TextStamp {
+        font: None,
         page_index: page,
         matrix: m,
         font_size: size,

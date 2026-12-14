@@ -24,6 +24,7 @@ serde_json = "1"
 thiserror = "2"
 dunce = "1"
 tantou-engine = { path = "../crates/tantou-engine" }
+ttf-parser = "0.25"
 # AI assistant (src/ai): calls to an OpenAI-compatible API over the OS TLS stack
 # (schannel: no crypto library in the binary), stoppable requests, and the API
 # key kept in Windows Credential Manager.

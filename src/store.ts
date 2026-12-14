@@ -1,3 +1,4 @@
+import type { FontInfo } from "./backend";
 // Window state (Zustand). Overlay items are the not-yet-saved text boxes,
 // signatures and drawings; their geometry is in PDF points on the page's own (unrotated
 // by the view) coordinate space, so zoom and view rotation never move them.
@@ -14,6 +15,8 @@ export interface TextItem {
   text: string;
   fontSize: number;
   color: string;
+  /** A font chosen for this text; the built-in one when absent. */
+  font?: FontInfo;
 }
 
 export interface ImageItem {
