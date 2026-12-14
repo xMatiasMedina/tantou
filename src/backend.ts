@@ -47,7 +47,8 @@ export type EditOp =
   /** Quads in user space, each: upper-left, upper-right, lower-left, lower-right corner. */
   | { kind: "highlight"; pageIndex: number; quads: number[][]; color: [number, number, number] }
   | { kind: "recolorAnnotation"; pageIndex: number; annotation: [number, number]; color: [number, number, number] }
-  | { kind: "removeAnnotation"; pageIndex: number; annotation: [number, number] };
+  | { kind: "removeAnnotation"; pageIndex: number; annotation: [number, number] }
+  | { kind: "replaceText"; pageIndex?: number; find: string; replace: string };
 
 /** Where added pages go. */
 /** Where added pages go; `after` is a page number counted from 1. */
@@ -94,6 +95,33 @@ export interface AiReply {
   finishReason: string | null;
 }
 
+/** API: an OpenAI-compatible service and key. Subscription: the provider's own agent, signed in with an account. */
+export type AiMode = "api" | "subscription";
+export type AgentProvider = "claude" | "codex" | "gemini" | "grok";
+
+export interface AgentStatus {
+  mode: AiMode;
+  provider: AgentProvider;
+  /** The agents run on Node.js. */
+  nodeFound: boolean;
+  providers: { id: AgentProvider; name: string; installed: boolean; signedIn: boolean }[];
+}
+
+export type AgentEvent =
+  | { kind: "text"; delta: string }
+  | { kind: "activity"; text: string }
+  | { kind: "toolCall"; callId: string; name: string; arguments: string }
+  | { kind: "status"; text: string }
+  | { kind: "url"; url: string };
+
+export interface LoginMethod {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export type SignInOutcome = { kind: "signedIn" } | { kind: "choose"; methods: LoginMethod[] };
+
 export interface Backend {
   /** Files queued for this window: the first opens, the rest become tabs. */
   takeLaunchFile(): Promise<string[]>;
@@ -124,6 +152,17 @@ export interface Backend {
   aiListModels(baseUrl: string, apiKey: string | null): Promise<AiModel[]>;
   aiChat(requestId: string, messages: AiMessage[], tools: AiToolDef[], onEvent: (event: AiEvent) => void): Promise<AiReply>;
   aiCancel(requestId: string): Promise<void>;
+  agentGetStatus(): Promise<AgentStatus>;
+  agentSaveSettings(mode: AiMode, provider: AgentProvider): Promise<AgentStatus>;
+  /** Installs the agent if needed and signs in in the browser; with several ways to sign in and no `method`, returns them. */
+  agentSignIn(provider: AgentProvider, method: string | null, onEvent: (event: AgentEvent) => void): Promise<SignInOutcome>;
+  agentCancelSignIn(): Promise<void>;
+  agentSignOut(provider: AgentProvider): Promise<AgentStatus>;
+  /** `context` (instructions and document) is used when the conversation starts a new agent session. */
+  agentPrompt(requestId: string, conversation: string, context: string, question: string, tools: AiToolDef[], onEvent: (event: AgentEvent) => void): Promise<string>;
+  agentCancel(requestId: string): Promise<void>;
+  agentToolResult(callId: string, ok: boolean, text: string): Promise<void>;
+  agentEndConversation(conversation: string): Promise<void>;
 }
 
 export const isTauri = "__TAURI_INTERNALS__" in window;
@@ -159,6 +198,23 @@ const tauriBackend: Backend = {
     return invoke("ai_chat", { requestId, messages, tools, onEvent: channel });
   },
   aiCancel: (requestId) => invoke("ai_cancel", { requestId }),
+  agentGetStatus: () => invoke("agent_get_status"),
+  agentSaveSettings: (mode, provider) => invoke("agent_save_settings", { mode, provider }),
+  agentSignIn: (provider, method, onEvent) => {
+    const channel = new Channel<AgentEvent>();
+    channel.onmessage = onEvent;
+    return invoke("agent_sign_in", { provider, method, onEvent: channel });
+  },
+  agentCancelSignIn: () => invoke("agent_cancel_sign_in"),
+  agentSignOut: (provider) => invoke("agent_sign_out", { provider }),
+  agentPrompt: (requestId, conversation, context, question, tools, onEvent) => {
+    const channel = new Channel<AgentEvent>();
+    channel.onmessage = onEvent;
+    return invoke("agent_prompt", { requestId, conversation, context, question, tools, onEvent: channel });
+  },
+  agentCancel: (requestId) => invoke("agent_cancel", { requestId }),
+  agentToolResult: (callId, ok, text) => invoke("agent_tool_result", { callId, ok, text }),
+  agentEndConversation: (conversation) => invoke("agent_end_conversation", { conversation }),
 };
 
 /** Browser stand-in: serves /qa/sample.pdf and keeps recents in memory. Edits are no-ops. */
@@ -212,6 +268,7 @@ function createFakeBackend(): Backend {
     }),
     openDefaultAppsSettings: async () => false,
     ...createFakeAi(),
+    ...createFakeAgents(),
   };
 }
 
@@ -220,6 +277,30 @@ function createFakeBackend(): Backend {
  * asks for one add_text call when a message says "stamp", so the assistant's
  * tool loop can be exercised without a server.
  */
+/** Browser stand-in for the subscription agents: API mode only. */
+function createFakeAgents(): Pick<Backend, "agentGetStatus" | "agentSaveSettings" | "agentSignIn" | "agentCancelSignIn" | "agentSignOut" | "agentPrompt" | "agentCancel" | "agentToolResult" | "agentEndConversation"> {
+  let status: AgentStatus = {
+    mode: "api",
+    provider: "claude",
+    nodeFound: true,
+    providers: (["claude", "codex", "gemini", "grok"] as const).map((id) => ({ id, name: { claude: "Claude", codex: "ChatGPT", gemini: "Gemini", grok: "Grok" }[id], installed: false, signedIn: false })),
+  };
+  const unavailable = async (): Promise<never> => {
+    throw { kind: "ai", message: "Subscriptions work in the app, not in the browser preview." } satisfies BackendError;
+  };
+  return {
+    agentGetStatus: async () => status,
+    agentSaveSettings: async (mode, provider) => (status = { ...status, mode, provider }),
+    agentSignIn: unavailable,
+    agentCancelSignIn: async () => {},
+    agentSignOut: async () => status,
+    agentPrompt: unavailable,
+    agentCancel: async () => {},
+    agentToolResult: async () => {},
+    agentEndConversation: async () => {},
+  };
+}
+
 function createFakeAi(): Pick<Backend, "aiGetSettings" | "aiSaveSettings" | "aiListModels" | "aiChat" | "aiCancel"> {
   let settings: AiSettings = { baseUrl: "http://localhost:11434", model: "fake-model", hasKey: false };
   const cancelled = new Set<string>();

@@ -38,6 +38,20 @@ export const TOOL_DEFS: AiToolDef[] = [
     },
   },
   {
+    name: "replace_text",
+    description:
+      "Changes words already printed in the PDF, keeping their font, size, colour and place (the rest of the line moves to fit). Case-sensitive; replace a word or short phrase exactly as find_text shows it. Leave out page to change it on every page. Use replace \"\" to delete the words. It fails when the PDF's font lacks a letter of the new text (embedded fonts often carry only the letters the document uses); then say so and offer a text box instead.",
+    parameters: {
+      type: "object",
+      properties: {
+        page: { type: "integer", description: "Page number, starting at 1. Leave out for every page." },
+        find: { type: "string" },
+        replace: { type: "string" },
+      },
+      required: ["find", "replace"],
+    },
+  },
+  {
     name: "list_form_fields",
     description: "Lists the PDF's fillable form fields: name, type, pages, current value, and the options of radio buttons and choice lists.",
     parameters: { type: "object", properties: {} },

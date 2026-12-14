@@ -10,6 +10,7 @@ use crate::content::{self, StackBalance};
 use crate::error::structure;
 use crate::ops::{EditOp, ImageStamp, InkStamp, TextStamp};
 use crate::pagetree::{self, PageTree};
+use crate::replace;
 use crate::{annot, document, image, winansi, EngineError};
 
 /// Largest coordinate or matrix entry accepted in a stamp.
@@ -87,7 +88,51 @@ impl<'a> Editor<'a> {
                 let page = self.page_id(*page_index)?;
                 annot::remove(self.doc, page, object_id(*annotation)?)
             }
+            EditOp::ReplaceText {
+                page_index,
+                find,
+                replace,
+            } => self.replace_text(*page_index, find, replace),
         }
+    }
+
+    fn replace_text(
+        &mut self,
+        page_index: Option<u32>,
+        find: &str,
+        replace: &str,
+    ) -> Result<(), EngineError> {
+        if find.is_empty() {
+            return Err(EngineError::TextNotReplaced(
+                "There is no text to look for.".into(),
+            ));
+        }
+        let pages: Vec<u32> = match page_index {
+            Some(index) => {
+                self.page_id(index)?;
+                vec![index]
+            }
+            None => (0..u32::try_from(self.tree.pages.len()).unwrap_or(u32::MAX)).collect(),
+        };
+        let (mut replaced, mut missing) = (0, 0);
+        for index in pages {
+            let page = self.page_id(index)?;
+            let result = replace::replace_on_page(self.doc, page, find, replace)?;
+            replaced += result.replaced;
+            missing += result.missing_letters;
+        }
+        if replaced > 0 {
+            return Ok(());
+        }
+        let place = page_index.map_or_else(
+            || "the document".to_string(),
+            |i| format!("page {}", i.saturating_add(1)),
+        );
+        Err(EngineError::TextNotReplaced(if missing > 0 {
+            format!("\"{find}\" is on {place}, but its font doesn't have all the letters of \"{replace}\" (the PDF only carries the letters it used), so it can't be changed in place.")
+        } else {
+            format!("\"{find}\" wasn't found as editable text on {place}. It may be split into separate pieces, part of an image, or in a font that can't be edited.")
+        }))
     }
 
     /// Writes the overlay streams and fixes up the page tree.

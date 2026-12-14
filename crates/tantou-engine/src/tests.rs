@@ -1652,3 +1652,172 @@ fn highlight_op_should_parse_from_the_front_end_json() {
         Ok(EditOp::RecolorAnnotation { .. })
     ));
 }
+
+// ---- Replacing text already on a page ----
+
+fn replace(page_index: Option<u32>, find: &str, replace: &str) -> EditOp {
+    EditOp::ReplaceText {
+        page_index,
+        find: find.into(),
+        replace: replace.into(),
+    }
+}
+
+/// Page 1 of a one-page fixture, with its content replaced by `content`
+/// and the font `/F2` added.
+fn with_font(font: Dictionary, extra: Vec<(ObjectId, Object)>, content: &str) -> Vec<u8> {
+    let mut doc = fixture(&pages(1));
+    for (id, object) in extra {
+        doc.objects.insert(id, object);
+    }
+    let font_id = doc.add_object(font);
+    let stream = doc.add_object(Stream::new(Dictionary::new(), content.as_bytes().to_vec()));
+    let page = page_ids(&doc)[0];
+    let dict = doc.get_dictionary_mut(page).expect("page");
+    dict.set("Contents", stream);
+    let resources = dict
+        .get_mut(b"Resources")
+        .and_then(Object::as_dict_mut)
+        .expect("resources");
+    resources
+        .get_mut(b"Font")
+        .and_then(Object::as_dict_mut)
+        .expect("fonts")
+        .set("F2", font_id);
+    save(&mut doc)
+}
+
+/// The strings shown by the text operators of page 1, in order.
+fn shown_strings(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let doc = load(bytes);
+    let mut out = Vec::new();
+    for id in doc.get_page_contents(page_ids(&doc)[0]) {
+        let data = doc
+            .get_object(id)
+            .and_then(Object::as_stream)
+            .and_then(|s| s.get_plain_content())
+            .expect("content");
+        for op in lopdf::content::Content::decode(&data)
+            .expect("decode")
+            .operations
+        {
+            for operand in op.operands {
+                match operand {
+                    Object::String(s, _) => out.push(s),
+                    Object::Array(items) => out.extend(
+                        items
+                            .into_iter()
+                            .filter_map(|i| i.as_str().ok().map(<[u8]>::to_vec)),
+                    ),
+                    _ => {}
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn replace_text_should_change_only_the_named_page() {
+    let out = apply_edits(&pdf(&pages(2)), &[replace(Some(0), "Page", "Sheet")]).expect("replace");
+    let doc = load(&out);
+    assert!(
+        page_content(&doc, 0).contains("(Sheet 1)"),
+        "{}",
+        page_content(&doc, 0)
+    );
+    assert!(page_content(&doc, 1).contains("(Page 2)"));
+}
+
+#[test]
+fn replace_text_without_page_should_change_every_page() {
+    let out = apply_edits(&pdf(&pages(2)), &[replace(None, "Page", "p.")]).expect("replace");
+    let doc = load(&out);
+    assert!(page_content(&doc, 0).contains("(p. 1)") && page_content(&doc, 1).contains("(p. 2)"));
+}
+
+#[test]
+fn replace_text_should_join_a_word_split_by_kerning() {
+    let font = dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding" };
+    let out = apply_edits(
+        &with_font(
+            font,
+            vec![],
+            "BT /F2 20 Tf 72 700 Td [(Ku) -20 (ro PDF) 50 (test)] TJ ET",
+        ),
+        &[replace(Some(0), "Kuro", "Kira")],
+    )
+    .expect("replace");
+    assert_eq!(
+        shown_strings(&out),
+        vec![b"Kira PDF".to_vec(), b"test".to_vec()]
+    );
+}
+
+#[test]
+fn replace_text_should_fail_plainly_when_the_text_is_missing() {
+    let error = apply_edits(&pdf(&pages(1)), &[replace(Some(0), "Nowhere", "x")])
+        .expect_err("nothing to replace");
+    assert_eq!(error.code(), "textNotReplaced");
+    assert!(error.to_string().contains("wasn't found"), "{error}");
+}
+
+#[test]
+fn replace_text_should_refuse_letters_an_embedded_subset_lacks() {
+    // A subset holding K, u, r and o only (codes 75, 117, 114, 111).
+    let mut widths = vec![Object::Integer(0); 96];
+    for code in [75usize, 117, 114, 111] {
+        widths[code - 32] = Object::Integer(500);
+    }
+    let file = (
+        ObjectId::from((900, 0)),
+        Object::Stream(Stream::new(Dictionary::new(), vec![0; 4])),
+    );
+    let descriptor = (
+        ObjectId::from((901, 0)),
+        Object::Dictionary(
+            dictionary! { "Type" => "FontDescriptor", "FontName" => "ABCDEF+Arial", "FontFile2" => Object::Reference((900, 0)) },
+        ),
+    );
+    let font = dictionary! {
+        "Type" => "Font", "Subtype" => "TrueType", "BaseFont" => "ABCDEF+Arial", "Encoding" => "WinAnsiEncoding",
+        "FirstChar" => 32, "LastChar" => 127, "Widths" => widths, "FontDescriptor" => Object::Reference((901, 0)),
+    };
+    let bytes = with_font(
+        font,
+        vec![file, descriptor],
+        "BT /F2 20 Tf 72 700 Td (Kuro) Tj ET",
+    );
+    let error =
+        apply_edits(&bytes, &[replace(Some(0), "Kuro", "Kira")]).expect_err("missing glyphs");
+    assert!(
+        error.to_string().contains("doesn't have all the letters"),
+        "{error}"
+    );
+    // Letters the subset has are fine.
+    let out = apply_edits(&bytes, &[replace(Some(0), "Kuro", "Kour")]).expect("same letters");
+    assert_eq!(shown_strings(&out), vec![b"Kour".to_vec()]);
+}
+
+#[test]
+fn replace_text_should_reencode_two_byte_identity_fonts() {
+    let cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n6 beginbfchar\n<0001> <004B>\n<0002> <0075>\n<0003> <0072>\n<0004> <006F>\n<0005> <0069>\n<0006> <0061>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
+    let to_unicode = (
+        ObjectId::from((900, 0)),
+        Object::Stream(Stream::new(Dictionary::new(), cmap.as_bytes().to_vec())),
+    );
+    let font = dictionary! {
+        "Type" => "Font", "Subtype" => "Type0", "BaseFont" => "ABCDEF+Meiryo", "Encoding" => "Identity-H",
+        "ToUnicode" => Object::Reference((900, 0)),
+    };
+    let out = apply_edits(
+        &with_font(
+            font,
+            vec![to_unicode],
+            "BT /F2 20 Tf 72 700 Td <0001000200030004> Tj ET",
+        ),
+        &[replace(Some(0), "Kuro", "Kira")],
+    )
+    .expect("replace");
+    assert_eq!(shown_strings(&out), vec![vec![0, 1, 0, 5, 0, 3, 0, 6]]);
+}

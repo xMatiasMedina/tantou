@@ -1,7 +1,7 @@
 // What the assistant may do to the open document. Every change lands as an
 // ordinary unsaved edit (undo with Ctrl+Z, nothing is written until Save),
 // exactly as if the user had made it with the toolbar.
-import { addBlankPage, controller, deletePage, rotatePage } from "../actions";
+import { addBlankPage, controller, deletePage, replaceText, rotatePage } from "../actions";
 import type { AiToolCall } from "../backend";
 import { newId, useStore } from "../store";
 import { documentPages, findText } from "./documentText";
@@ -35,6 +35,8 @@ export async function runTool(call: AiToolCall): Promise<ToolOutcome> {
         return await find(str(args.query, "query"));
       case "add_text":
         return await addText(args);
+      case "replace_text":
+        return await replace(args);
       case "list_form_fields":
         return await listFormFields();
       case "fill_form_field":
@@ -190,6 +192,16 @@ async function blankPage(position: unknown): Promise<ToolOutcome> {
   const added = await addBlankPage(at);
   if (!added) throw new ToolError("the page couldn't be added.");
   return { summary: `Added a blank page at the ${at}`, data: { ok: true, pageCount: pageCount() } };
+}
+
+async function replace(args: Record<string, unknown>): Promise<ToolOutcome> {
+  const find = str(args.find, "find");
+  if (typeof args.replace !== "string") throw new ToolError('"replace" must be some text (or "" to delete).');
+  const n = args.page === undefined || args.page === null ? null : checkPage(int(args.page, "page"));
+  await replaceText(find, args.replace, n === null ? undefined : n - 1);
+  const where = n === null ? "" : ` on page ${n}`;
+  const summary = args.replace ? `Replaced "${find}" with "${args.replace}"${where}` : `Deleted "${find}"${where}`;
+  return { summary, data: { ok: true } };
 }
 
 async function rotate(n: number, degrees: number): Promise<ToolOutcome> {

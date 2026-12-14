@@ -1803,3 +1803,11 @@ textarea,
   height: 1px;
   opacity: 0;
 }
+
+/* Settings → Subscription: the ways a provider offers to sign in. */
+.settings-methods {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

@@ -68,6 +68,10 @@ pub enum EngineError {
         error: Box<EngineError>,
     },
 
+    /// A text replacement found nothing it could change; the text says why.
+    #[error("{0}")]
+    TextNotReplaced(String),
+
     /// Writing the output failed (not expected when writing to memory).
     #[error("The PDF couldn't be saved.")]
     Save(String),
@@ -90,6 +94,7 @@ impl EngineError {
             Self::ImageTooLarge => "imageTooLarge",
             Self::InvalidImage(_) => "invalidImage",
             Self::AppendSource { error, .. } => error.code(),
+            Self::TextNotReplaced(_) => "textNotReplaced",
             Self::Save(_) => "save",
         }
     }

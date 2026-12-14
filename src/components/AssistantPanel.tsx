@@ -46,6 +46,8 @@ export function AssistantPanel() {
   const entries = useAssistant((s) => s.entries);
   const busy = useAssistant((s) => s.busy);
   const settings = useAssistant((s) => s.settings);
+  const agent = useAssistant((s) => s.agent);
+  const subscription = agent?.mode === "subscription" ? agent.providers.find((p) => p.id === agent.provider) : undefined;
   const docPath = useStore((s) => s.doc?.path);
   const [draft, setDraft] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
@@ -62,8 +64,10 @@ export function AssistantPanel() {
   }, [entries]);
 
   // A new install has no service yet: point to Settings instead of failing on the first question.
-  const needsSetup = settings !== null && (!settings.baseUrl.trim() || !settings.model.trim());
-  const needsKey = settings !== null && !needsSetup && !settings.hasKey;
+  const needsSignIn = subscription !== undefined && !subscription.signedIn;
+  const needsSetup = needsSignIn || (!subscription && settings !== null && (!settings.baseUrl.trim() || !settings.model.trim()));
+  const needsKey = !subscription && settings !== null && !needsSetup && !settings.hasKey;
+  const modelLabel = subscription ? subscription.name : settings?.model;
 
   const send = (text: string) => {
     if (!text.trim() || busy || needsSetup) return;
@@ -78,7 +82,7 @@ export function AssistantPanel() {
         <Sparkle20Regular className="assistant-mark" />
         <div className="assistant-title">
           <span>Assistant</span>
-          {settings?.model && <span className="assistant-model">{settings.model}</span>}
+          {modelLabel && <span className="assistant-model">{modelLabel}</span>}
         </div>
         <Tooltip content="New conversation" relationship="label" withArrow>
           <Button appearance="subtle" size="small" icon={<Broom20Regular />} onClick={clearConversation} disabled={!entries.length} />
@@ -103,7 +107,16 @@ export function AssistantPanel() {
           <div className="assistant-empty">
             <p className="assistant-empty-title">Ask about this PDF, or ask for a change.</p>
             <p className="assistant-empty-text">Changes appear as unsaved edits until you save.</p>
-            {needsSetup && (
+            {needsSignIn && (
+              <p className="assistant-empty-text">
+                To start, sign in to {subscription?.name} in{" "}
+                <button type="button" className="page-link" onClick={openSettings}>
+                  Settings
+                </button>
+                .
+              </p>
+            )}
+            {needsSetup && !needsSignIn && (
               <p className="assistant-empty-text">
                 To start, connect an AI service in{" "}
                 <button type="button" className="page-link" onClick={openSettings}>

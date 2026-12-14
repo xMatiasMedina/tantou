@@ -213,6 +213,24 @@ async function pageOperation(label: string, ops: EditOp[]): Promise<void> {
 /** Changes annotations saved in the document (a highlight's colour, removing one). */
 export const editAnnotations = (label: string, ops: EditOp[]) => pageOperation(label, ops);
 
+/**
+ * Changes words already in the PDF (keeping their font and place) as one
+ * unsaved change. Unlike the toolbar's actions it throws, so the assistant
+ * can tell the user why nothing changed.
+ */
+export async function replaceText(find: string, replace: string, pageIndex?: number): Promise<void> {
+  useStore.getState().setBusy("Replacing text…");
+  try {
+    await commitEdits([{ kind: "replaceText", pageIndex, find, replace }]);
+    const bytes = await backend.documentBytes();
+    useStore.getState().resetEdits();
+    useStore.getState().markPagesDirty();
+    await show(bytes, true);
+  } finally {
+    useStore.getState().setBusy(null);
+  }
+}
+
 export const rotatePage = (pageIndex: number, degrees: number) => pageOperation("Rotating page…", [{ kind: "rotate", pageIndex, degrees }]);
 
 export async function deletePage(pageIndex: number): Promise<void> {

@@ -19,6 +19,7 @@ mod error;
 mod image;
 mod ops;
 mod pagetree;
+mod replace;
 mod winansi;
 
 pub use error::EngineError;

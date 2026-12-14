@@ -53,6 +53,19 @@ pub enum EditOp {
         /// The annotation's object number and generation.
         annotation: [u32; 2],
     },
+    /// `{"kind":"replaceText","pageIndex":0,"find":"Kuro","replace":"Kira"}`:
+    /// changes words already on the page, keeping their font and position.
+    /// Without `pageIndex` every page is searched. Fails when nothing could
+    /// be replaced.
+    ReplaceText {
+        /// 0-based page index, or every page when absent.
+        #[serde(default)]
+        page_index: Option<u32>,
+        /// The exact text to find (case-sensitive).
+        find: String,
+        /// The text to put in its place; may be empty to remove the words.
+        replace: String,
+    },
 }
 
 /// Marked text, saved as a standard highlight annotation.

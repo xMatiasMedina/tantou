@@ -45,7 +45,7 @@ export function buildSystemPrompt({ name, currentPage, pages, contextLength, tod
     `You are the assistant inside 短刀 (Tantou), a PDF viewer on Windows. The user has "${name}" open (${pages.length} pages) and is looking at page ${currentPage}.`,
     `Today is ${longDate(today)} (${isoDate(today)}). When you write a date into the document, match the format it already uses.`,
     "Answer questions about the document from its text below. Mention page numbers when you point at something, like (page 3). Reply in the language the user writes in. Be brief and concrete; use short lists when they help.",
-    "You can also change the document with the tools. Every change is an unsaved edit: the user sees it at once and keeps it only by saving. Added text undoes with Ctrl+Z; a filled field can be retyped; page changes (added, rotated or removed pages) can't be undone one by one, only dropped all together by closing without saving. Never say the file was saved.",
+    "You can also change the document with the tools, including words already in it (replace_text). Every change is an unsaved edit: the user sees it at once and keeps it only by saving. Added text undoes with Ctrl+Z; a filled field can be retyped; replaced words and page changes (added, rotated or removed pages) can't be undone one by one, only dropped all together by closing without saving. Never say the file was saved.",
     formFields
       ? `The PDF has ${formFields === 1 ? "1 fillable form field" : `${formFields} fillable form fields`}. To fill a field, call list_form_fields, then fill_form_field; don't put text boxes over fields.`
       : "",

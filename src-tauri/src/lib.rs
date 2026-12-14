@@ -3,6 +3,7 @@
 //! Layers: `commands` (IPC facade) → `session` / `recents` (state and
 //! persistence) → `tantou_engine` (PDF writing) and `platform` (Windows shell).
 
+mod agent;
 mod ai;
 mod commands;
 mod error;
@@ -47,6 +48,10 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             app.manage(Recents::new(RecentStore::load(&data_dir)));
             app.manage(ai::AiState::new(&app.path().app_config_dir()?));
+            app.manage(agent::AgentState::new(
+                &app.path().app_config_dir()?,
+                &app.path().app_local_data_dir()?,
+            ));
             let cwd = std::env::current_dir().unwrap_or_default();
             let files = launch::document_args(std::env::args(), &cwd);
             window_manager::open_initial(app.handle(), files)?;
@@ -84,6 +89,15 @@ pub fn run() {
             ai::ai_list_models,
             ai::ai_chat,
             ai::ai_cancel,
+            agent::agent_get_status,
+            agent::agent_save_settings,
+            agent::agent_sign_in,
+            agent::agent_cancel_sign_in,
+            agent::agent_sign_out,
+            agent::agent_prompt,
+            agent::agent_cancel,
+            agent::agent_tool_result,
+            agent::agent_end_conversation,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| {
