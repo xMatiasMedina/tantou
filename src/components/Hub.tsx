@@ -23,6 +23,7 @@ import logo from "../assets/logo.webp";
 import { backend, errorMessage, type RecentDocument, type SystemInfo } from "../backend";
 import { folderOf, startTileDrag, useFolders, type HubFolder } from "../hubFolders";
 import { notify, openSettings } from "../ui-bridge";
+import { AddToFolderMenu } from "./AddToFolderMenu";
 import "./hub-folders.css";
 
 const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
@@ -75,6 +76,7 @@ function RecentTile({ doc, onRemoved, inFolder }: { doc: RecentDocument; onRemov
             <MenuItem icon={<FolderOpen20Regular />} onClick={() => void backend.revealInFolder(doc.path).catch((e) => notify.error(errorMessage(e)))}>
               Show in folder
             </MenuItem>
+            <AddToFolderMenu path={doc.path} />
             {inFolder ? (
               <MenuItem icon={<FolderArrowLeft20Regular />} onClick={() => move([doc.path], null)}>
                 Remove from folder

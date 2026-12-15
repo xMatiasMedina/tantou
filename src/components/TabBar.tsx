@@ -1,11 +1,11 @@
 import { startPointerDrag } from "../pointerDrag";
-import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Tooltip, type PositioningVirtualElement } from "@fluentui/react-components";
-import { Checkmark20Regular, Dismiss12Regular, Dismiss20Regular, Folder20Regular, FolderAdd20Regular, Pin20Regular, PinOff20Regular, SplitVertical20Regular } from "@fluentui/react-icons";
+import { Menu, MenuItem, MenuList, MenuPopover, Tooltip, type PositioningVirtualElement } from "@fluentui/react-components";
+import { Dismiss12Regular, Dismiss20Regular, Pin20Regular, PinOff20Regular, SplitVertical20Regular } from "@fluentui/react-icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isDirty, useStore } from "../store";
 import { addToSplit, closeTab, focusTab, MAX_SPLIT, moveTab, removeFromSplit, togglePin, useTabs, type Tab } from "../tabs";
-import { folderOf, useFolders } from "../hubFolders";
 import { AddTabButton } from "./AddTabButton";
+import { AddToFolderMenu } from "./AddToFolderMenu";
 import "../tabs.css";
 
 
@@ -57,8 +57,6 @@ export function TabBar() {
   const [suggesting, setSuggesting] = useState(false);
   // The part of the fused split tab under the pointer, lit through the group's background.
   const [hoverId, setHoverId] = useState<string | null>(null);
-  const folders = useFolders((s) => s.folders);
-  const moveToFolder = useFolders((s) => s.move);
   useEffect(() => {
     const near = (e: PointerEvent) => setShown(e.clientY > window.innerHeight - 64);
     const left = () => setShown(false);
@@ -189,26 +187,7 @@ export function TabBar() {
                 {menuTab.pinned ? "Unpin" : "Pin"}
               </MenuItem>
             )}
-            {menuTab && (
-              <Menu>
-                <MenuTrigger disableButtonEnhancement>
-                  <MenuItem icon={<FolderAdd20Regular />}>Add to folder</MenuItem>
-                </MenuTrigger>
-                <MenuPopover>
-                  <MenuList>
-                    {folders.length === 0 && <MenuItem disabled>No folders yet: make one on the home screen</MenuItem>}
-                    {folders.map((f) => {
-                      const here = folderOf(folders, menuTab.path)?.id === f.id;
-                      return (
-                        <MenuItem key={f.id} icon={here ? <Checkmark20Regular /> : <Folder20Regular />} disabled={here} onClick={() => moveToFolder([menuTab.path], f.id)}>
-                          {f.name}
-                        </MenuItem>
-                      );
-                    })}
-                  </MenuList>
-                </MenuPopover>
-              </Menu>
-            )}
+            {menuTab && <AddToFolderMenu path={menuTab.path} />}
             {menuTab && (
               <MenuItem icon={<Dismiss20Regular />} disabled={single} onClick={() => void closeTab(menuTab.id)}>
                 Close

@@ -1465,22 +1465,61 @@ textarea,
 
 .assistant-input {
   flex: none;
+  padding: 4px 12px 12px;
+}
+
+/* The message field: text and button share one rounded block. */
+.composer {
   display: flex;
   align-items: flex-end;
-  gap: 6px;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--stroke);
+  gap: 8px;
+  padding: 7px 7px 7px 16px;
+  border: 1px solid var(--stroke-strong);
+  border-radius: 22px;
+  background: rgb(255 255 255 / 0.06);
+  cursor: text;
+  transition:
+    border-color 120ms,
+    background-color 120ms;
 }
 
-.assistant-textarea {
+.composer:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+
+.composer:focus-within {
+  border-color: var(--accent);
+  background: rgb(255 255 255 / 0.08);
+}
+
+.composer textarea {
   flex: 1;
   min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 4px 0;
+  max-height: 168px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  field-sizing: content;
 }
 
-.assistant-textarea textarea {
-  min-height: 40px;
-  max-height: 160px;
-  field-sizing: content;
+.composer textarea::placeholder {
+  color: var(--text-3);
+}
+
+.composer .composer-button {
+  flex: none;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
 }
 
 @media (max-width: 900px) {

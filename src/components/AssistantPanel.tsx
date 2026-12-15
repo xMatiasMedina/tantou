@@ -1,5 +1,5 @@
-import { Button, Spinner, Textarea, Tooltip } from "@fluentui/react-components";
-import { Broom20Regular, Dismiss20Regular, ErrorCircle16Filled, Send20Filled, Settings20Regular, Sparkle20Regular, Stop20Filled } from "@fluentui/react-icons";
+import { Button, Spinner, Tooltip } from "@fluentui/react-components";
+import { ArrowUp16Filled, Broom20Regular, Dismiss20Regular, ErrorCircle16Filled, Settings20Regular, Sparkle20Regular, Stop16Filled } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
 import { controller } from "../actions";
 import { ask, clearConversation, stop, syncDocument, toggleAssistant, useAssistant, visibleText, type ChatEntry } from "../ai/assistant";
@@ -154,31 +154,41 @@ export function AssistantPanel() {
           send(draft);
         }}
       >
-        <Textarea
-          ref={inputRef}
-          className="assistant-textarea"
-          resize="none"
-          value={draft}
-          placeholder="Ask a question or describe a change"
-          onChange={(_, d) => setDraft(d.value)}
-          onKeyDown={(e) => {
-            // Enter sends, Shift+Enter adds a line. Other keys go on to the app's
-            // shortcuts, which leave typing keys to text boxes but still save on Ctrl+S.
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              send(draft);
-            }
+        {/* One field: the text on top, the button inside it. A click anywhere in it types. */}
+        <div
+          className="composer"
+          onMouseDown={(e) => {
+            if (e.target !== e.currentTarget) return;
+            e.preventDefault();
+            inputRef.current?.focus();
           }}
-        />
-        {busy ? (
-          <Tooltip content="Stop" relationship="label" withArrow>
-            <Button appearance="subtle" icon={<Stop20Filled />} onClick={stop} />
-          </Tooltip>
-        ) : (
-          <Tooltip content="Send (Enter)" relationship="label" withArrow>
-            <Button appearance="primary" icon={<Send20Filled />} type="submit" disabled={!draft.trim() || needsSetup} />
-          </Tooltip>
-        )}
+        >
+          <textarea
+            ref={inputRef}
+            rows={1}
+            value={draft}
+            placeholder="Ask, or describe a change"
+            aria-label="Message to the assistant"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter sends, Shift+Enter adds a line. Other keys go on to the app's
+              // shortcuts, which leave typing keys to text boxes but still save on Ctrl+S.
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send(draft);
+              }
+            }}
+          />
+          {busy ? (
+            <Tooltip content="Stop" relationship="label" withArrow>
+              <Button className="composer-button" shape="circular" size="small" icon={<Stop16Filled />} onClick={stop} />
+            </Tooltip>
+          ) : (
+            <Tooltip content="Send (Enter)" relationship="label" withArrow>
+              <Button className="composer-button" appearance="primary" shape="circular" size="small" icon={<ArrowUp16Filled />} type="submit" disabled={!draft.trim() || needsSetup} />
+            </Tooltip>
+          )}
+        </div>
       </form>
     </aside>
   );
