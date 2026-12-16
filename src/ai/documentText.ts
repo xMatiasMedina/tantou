@@ -5,6 +5,10 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
 import { controller } from "../actions";
+import { backend } from "../backend";
+import { openPdf } from "../pdf/pdfjs";
+import { useStore } from "../store";
+import { samePath } from "./openDocuments";
 
 export interface PageText {
   /** 1-based. */
@@ -37,15 +41,41 @@ export interface TextMatch {
 
 let cache: { doc: PDFDocumentProxy; pages: Promise<PageText[]> } | null = null;
 
-/** Text of every page of the open document (extracted once per loaded document). */
-export function documentPages(): Promise<PageText[]> {
+/** Text of the PDFs open in other tabs, by path, for the length of a turn. */
+const others = new Map<string, Promise<PageText[]>>();
+
+/** Other tabs' files may have changed since: the next turn reads them again. */
+export const forgetOtherDocuments = () => others.clear();
+
+async function readOther(path: string): Promise<PageText[]> {
+  const doc = await openPdf(await backend.readPdfFile(path)).promise;
+  try {
+    return await textOf(doc);
+  } finally {
+    void doc.loadingTask.destroy();
+  }
+}
+
+/** Text of every page of the focused document (extracted once per loaded document), or of another open PDF. */
+export function documentPages(path?: string): Promise<PageText[]> {
+  if (path && !samePath(path, useStore.getState().doc?.path)) {
+    const key = path.toLowerCase();
+    let pages = others.get(key);
+    if (!pages) {
+      pages = readOther(path);
+      others.set(key, pages);
+      pages.catch(() => others.delete(key));
+    }
+    return pages;
+  }
   const doc = controller.document;
   if (!doc) return Promise.resolve([]);
-  if (cache?.doc !== doc) cache = { doc, pages: extract(doc) };
+  if (cache?.doc !== doc) cache = { doc, pages: textOf(doc) };
   return cache.pages;
 }
 
-async function extract(doc: PDFDocumentProxy): Promise<PageText[]> {
+/** Text of every page of a loaded PDF. */
+export async function textOf(doc: PDFDocumentProxy): Promise<PageText[]> {
   const pages: PageText[] = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
@@ -91,12 +121,12 @@ function runOf(item: TextItem, toBase: (x: number, y: number) => [number, number
 }
 
 /** Finds `query` (case-insensitive, any whitespace between words) in every page. */
-export async function findText(query: string, limit = 20): Promise<TextMatch[]> {
+export async function findText(query: string, path?: string, limit = 20): Promise<TextMatch[]> {
   const words = query.trim().split(/\s+/).filter(Boolean).map(escapeRegExp);
   if (!words.length) return [];
   const pattern = new RegExp(words.join("\\s+"), "gi");
   const matches: TextMatch[] = [];
-  for (const page of await documentPages()) {
+  for (const page of await documentPages(path)) {
     for (const hit of page.raw.matchAll(pattern)) {
       const start = hit.index ?? 0;
       const box = boxOf(page, start, start + hit[0].length);

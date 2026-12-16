@@ -287,7 +287,8 @@
 .tabbar {
   position: absolute;
   left: 0;
-  right: 0;
+  /* Over the document only: the assistant's message field is at the bottom too. */
+  right: var(--assistant-room, 0px);
   bottom: 0;
   z-index: 20;
   height: 44px;

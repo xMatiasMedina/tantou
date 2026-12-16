@@ -14,6 +14,7 @@ mod launch;
 mod platform;
 mod recents;
 mod session;
+mod web;
 mod window_manager;
 
 use commands::Recents;
@@ -109,6 +110,7 @@ pub fn run() {
             fonts::fonts_bytes,
             commands::document_inventory,
             commands::image_fetch,
+            web::web_fetch,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| {

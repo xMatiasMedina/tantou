@@ -111,6 +111,8 @@ pub struct AgentStatus {
 struct Stream {
     channel: Channel<AgentEvent>,
     text: String,
+    /// Web searches under way by tool call: what each is looking for.
+    searches: HashMap<String, String>,
 }
 
 /// What the agent's messages need: the answers in progress and the sign-in
@@ -136,6 +138,28 @@ impl Shared {
             }
             let _ = stream.channel.send(event);
         }
+    }
+
+    /// Follows one of Claude's web searches and reports it when it is done: its
+    /// words arrive in pieces, and only the last update has them all.
+    fn search(&self, session: &str, update: &Value) {
+        let mut streams = lock(&self.streams);
+        let Some(stream) = streams.get_mut(session) else {
+            return;
+        };
+        let id = update["toolCallId"].as_str().unwrap_or_default();
+        if let Some(query) = update["rawInput"]["query"].as_str() {
+            stream.searches.insert(id.to_owned(), query.to_owned());
+        }
+        let text = match (update["status"].as_str(), stream.searches.get(id)) {
+            (Some("completed"), Some(query)) => format!("Searched the web for \"{query}\""),
+            (Some("failed"), Some(query)) => {
+                format!("Couldn't search the web for \"{query}\"")
+            }
+            _ => return,
+        };
+        stream.searches.remove(id);
+        let _ = stream.channel.send(AgentEvent::Activity { text });
     }
 
     /// Passes a sign-in link found in the agent's output to the window.
@@ -186,6 +210,9 @@ impl Handler for AgentHandler {
                     );
                 }
             }
+            Some("tool_call" | "tool_call_update") if is_search(update) => {
+                self.0.search(session, update);
+            }
             Some("tool_call") if !is_ours(update) => {
                 if let Some(title) = update["title"].as_str().filter(|t| !t.is_empty()) {
                     self.0.send(
@@ -199,6 +226,11 @@ impl Handler for AgentHandler {
             _ => {}
         }
     }
+}
+
+/// True for Claude's own web search.
+fn is_search(tool_call: &Value) -> bool {
+    tool_call["_meta"]["claudeCode"]["toolName"] == "WebSearch"
 }
 
 /// True for a call of 短刀's own tools, which the window reports itself.
@@ -477,9 +509,9 @@ impl Inner {
                 json!([{"type": "http", "name": "tantou", "url": url, "headers": []}]);
         }
         if agent.provider == Provider::Claude {
-            // No coding tools and none of the user's own Claude Code settings:
-            // only the PDF tools, which may run without asking.
-            params["_meta"] = json!({"claudeCode": {"options": {"tools": [], "settingSources": [], "allowedTools": ["mcp__tantou"]}}});
+            // No coding tools and none of the user's own Claude Code settings: only
+            // the PDF tools and Claude's web search, which may run without asking.
+            params["_meta"] = json!({"claudeCode": {"options": {"tools": ["WebSearch"], "settingSources": [], "allowedTools": ["mcp__tantou", "WebSearch"]}}});
         }
         let prompt_modes = &capabilities["sessionCapabilities"]["systemPrompt"];
         let mut context_pending = true;
@@ -641,6 +673,7 @@ impl Inner {
             Stream {
                 channel,
                 text: String::new(),
+                searches: HashMap::new(),
             },
         );
         lock(&self.requests).insert(

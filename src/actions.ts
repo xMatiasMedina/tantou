@@ -90,10 +90,18 @@ export async function confirmLeave(): Promise<boolean> {
   return true;
 }
 
+/** A document being opened: until it ends, the window and the backend may not agree on the current one. */
+let opening: Promise<void> = Promise.resolve();
+
+/** Resolves once no document is in the middle of opening. */
+export const documentReady = () => opening;
+
 export async function openPath(path: string, discardChanges = false, quiet = false): Promise<void> {
   if (!discardChanges && !(await confirmLeave())) return;
   const name = path.split(/[\\/]/).pop() ?? path;
   if (!quiet) useStore.getState().setBusy("Opening…");
+  let opened = () => {};
+  opening = new Promise((resolve) => (opened = resolve));
   try {
     const info = await backend.openDocument(path);
     const bytes = await backend.documentBytes();
@@ -108,6 +116,7 @@ export async function openPath(path: string, discardChanges = false, quiet = fal
     useStore.getState().showHub();
     if (!(error instanceof OpenCancelled)) notify.error(friendlyOpenError(error, name));
   } finally {
+    opened();
     useStore.getState().setBusy(null);
   }
 }

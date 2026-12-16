@@ -28,9 +28,13 @@ interface TabsState {
   split: string[];
   /** Recent-document thumbnails by path, for the pinned tabs' hover preview. */
   previews: Record<string, string>;
+  /** This window's working session, from opening a document on the home screen until going back to it. */
+  sessionId: string;
+  /** The saved session this one continues, if any. */
+  continuedFrom: string | null;
 }
 
-export const useTabs = create<TabsState>()(() => ({ tabs: [], activeId: null, split: [], previews: {} }));
+export const useTabs = create<TabsState>()(() => ({ tabs: [], activeId: null, split: [], previews: {}, sessionId: crypto.randomUUID(), continuedFrom: null }));
 
 let nextId = 1;
 const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -65,6 +69,8 @@ function savedAs(doc: DocumentInfo): void {
 
 /** What "Continue" on the home screen brings back: the tabs, the split and the focused tab. */
 interface Session {
+  /** What the assistant's chats are saved under. */
+  id?: string;
   tabs: { path: string; name: string; pinned: boolean }[];
   active: number;
   split: number[];
@@ -82,13 +88,14 @@ export function lastSession(): Session | null {
 }
 
 /** Remembers the window's tabs and the focused tab's view just before the document closes. */
-function saveSession(): void {
-  const { tabs, activeId, split } = useTabs.getState();
+export function saveSession(): void {
+  const { tabs, activeId, split, sessionId } = useTabs.getState();
   if (!tabs.length) return;
   const active = byId(activeId);
   if (active) rememberView(active.path, controller.captureView());
   const index = (id: string) => tabs.findIndex((t) => t.id === id);
   const session: Session = {
+    id: sessionId,
     tabs: tabs.map(({ path, name, pinned }) => ({ path, name, pinned })),
     active: Math.max(0, activeId ? index(activeId) : 0),
     split: split.map(index).filter((i) => i >= 0),
@@ -103,7 +110,7 @@ useTabs.subscribe((s, prev) => {
 
 /** Going home closes the window's tabs and split (closing one tab never goes through here). */
 function closedToHub(): void {
-  useTabs.setState({ tabs: [], activeId: null, split: [] });
+  useTabs.setState({ tabs: [], activeId: null, split: [], sessionId: crypto.randomUUID(), continuedFrom: null });
 }
 
 /** "Continue": reopens the last tabs and split as they were, or else the last file. */
@@ -115,7 +122,8 @@ export async function continueWork(fallbackPath: string | undefined): Promise<vo
   }
   const tabs: Tab[] = session.tabs.map((t) => ({ ...t, id: `tab-${nextId++}` }));
   const split = session.split.map((i) => tabs[i]?.id).filter((id): id is string => !!id);
-  useTabs.setState({ tabs, activeId: null, split: split.length > 1 ? split : [] });
+  // A new id: another window may still be working in the session this one continues.
+  useTabs.setState({ tabs, activeId: null, split: split.length > 1 ? split : [], sessionId: crypto.randomUUID(), continuedFrom: session.id ?? null });
   void loadPreviews();
   const active = tabs[session.active] ?? tabs[0];
   setNextView(recallView(active.path));
@@ -181,6 +189,14 @@ export async function focusTab(id: string): Promise<void> {
   setNextView(recallView(tab.path));
   await openPath(tab.path, false, true);
   setNextView(undefined);
+}
+
+/** Focuses an open PDF by path; false when it isn't open or the user cancelled. */
+export async function focusDocument(path: string): Promise<boolean> {
+  const tab = useTabs.getState().tabs.find((t) => samePath(t.path, path));
+  if (!tab) return false;
+  await focusTab(tab.id);
+  return useTabs.getState().activeId === tab.id && !!controller.document;
 }
 
 /** Closes a tab; the last one never closes (the window always shows a document). */

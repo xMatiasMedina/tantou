@@ -1,14 +1,21 @@
 // What the assistant may do to the open document. Every change lands as an
 // ordinary unsaved edit (undo with Ctrl+Z, nothing is written until Save),
 // exactly as if the user had made it with the toolbar.
-import { addBlankPage, changeDocument, controller, deletePage, replaceText, rotatePage } from "../actions";
+import { addBlankPage, changeDocument, controller, deletePage, documentReady, replaceText, rotatePage } from "../actions";
 import { backend, errorMessage, fontFile, type AiToolCall, type EditOp, type FontInfo } from "../backend";
 import { loadFontFace } from "../pdf/render";
 import { newId, useStore } from "../store";
+import { focusDocument } from "../tabs";
 import { documentPages, findText } from "./documentText";
 import { fillField, listFields } from "./formFields";
+import { findDocument, labelOf, samePath } from "./openDocuments";
+import { TOOL_DEFS } from "./toolDefs";
+import { readWebPage, searchWeb, type WebPage } from "./web";
 
 export { TOOL_DEFS } from "./toolDefs";
+
+/** The tools for a subscription provider: Claude brings its own web search. */
+export const toolsFor = (provider: string | undefined) => (provider === "claude" ? TOOL_DEFS.filter((t) => t.name !== "web_search") : TOOL_DEFS);
 
 /** What a tool call did: `data` goes back to the model, `summary` is shown to the user. */
 export interface ToolOutcome {
@@ -25,15 +32,57 @@ const TEXT_LIMIT = 4000;
 const AVERAGE_GLYPH = 0.5;
 const PAGE_MARGIN = 24;
 
-/** Runs one tool call; never throws (failures go back to the model as data). */
-export async function runTool(call: AiToolCall): Promise<ToolOutcome> {
+/** Tools that don't touch the focused document. */
+const ANY_FOCUS = new Set(["read_pages", "find_text", "switch_document", "list_fonts", "download_font", "web_search", "read_web_page"]);
+/** Tools that only read from the web: they don't wait for other chats' changes. */
+const ONLINE = new Set(["web_search", "read_web_page"]);
+
+/** The answer a tool call belongs to: the PDF it works on, and whether the user stopped it. */
+export interface ToolRun {
+  target: { path: string };
+  stopped: boolean;
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs one tool call; never throws (failures go back to the model as data).
+ * One at a time: several chats can be answering, and they share the focused document.
+ */
+export function runTool(call: AiToolCall, run: ToolRun): Promise<ToolOutcome> {
+  if (ONLINE.has(call.name)) return execute(call, run);
+  const outcome = queue.then(() => execute(call, run));
+  queue = outcome;
+  return outcome;
+}
+
+/** Keeps a change meant for one PDF from landing in another the user has focused meanwhile. */
+function checkFocus(target: { path: string }): void {
+  const path = useStore.getState().doc?.path;
+  if (!path) throw new ToolError("no document is open any more.");
+  if (!samePath(path, target.path)) {
+    throw new ToolError(`the user is now looking at "${labelOf(path)}", not "${labelOf(target.path)}". Call switch_document first, with the PDF you mean.`);
+  }
+}
+
+async function execute(call: AiToolCall, run: ToolRun): Promise<ToolOutcome> {
+  const { target } = run;
   try {
+    await documentReady();
+    if (run.stopped) throw new ToolError("the user stopped the reply.");
+    if (!ANY_FOCUS.has(call.name)) checkFocus(target);
     const args = parseArguments(call.arguments);
     switch (call.name) {
       case "read_pages":
-        return await readPages(int(args.from, "from"), int(args.to, "to"));
+        return await readPages(int(args.from, "from"), int(args.to, "to"), documentPath(args.document, target));
       case "find_text":
-        return await find(str(args.query, "query"));
+        return await find(str(args.query, "query"), documentPath(args.document, target));
+      case "switch_document":
+        return await switchDocument(str(args.document, "document"), target);
+      case "web_search":
+        return await webSearch(str(args.query, "query"));
+      case "read_web_page":
+        return await webPage(str(args.url, "url"), args.from === undefined || args.from === null ? 0 : int(args.from, "from"));
       case "add_text":
         return await addText(args);
       case "replace_text":
@@ -76,7 +125,7 @@ export async function runTool(call: AiToolCall): Promise<ToolOutcome> {
 }
 
 function verb(name: string): string {
-  return name.replace(/_/g, " ");
+  return name === "web_search" ? "search the web" : name === "read_web_page" ? "read the web page" : name.replace(/_/g, " ");
 }
 
 function parseArguments(text: string): Record<string, unknown> {
@@ -117,12 +166,37 @@ function checkPage(n: number): number {
   return n;
 }
 
-async function readPages(from: number, to: number): Promise<ToolOutcome> {
-  const count = pageCount();
+/** The open PDF a tool was told to read; the one the answer works on when it names none. */
+function documentPath(name: unknown, target: { path: string }): string {
+  return typeof name === "string" && name.trim() ? findDocument(name).path : target.path;
+}
+
+/** Names a PDF in a summary, unless it is the focused one. */
+const naming = (word: string, path: string) => (samePath(path, useStore.getState().doc?.path) ? "" : ` ${word} ${labelOf(path)}`);
+
+async function pagesOf(path: string) {
+  try {
+    return await documentPages(path);
+  } catch (error) {
+    const locked = (error as { name?: string })?.name === "PasswordException";
+    throw new ToolError(locked ? `"${labelOf(path)}" needs a password. Use switch_document so the user can type it.` : `"${labelOf(path)}" couldn't be read: ${errorMessage(error)}`);
+  }
+}
+
+async function switchDocument(name: string, target: { path: string }): Promise<ToolOutcome> {
+  const { path, label } = findDocument(name);
+  if (!(await focusDocument(path))) throw new ToolError(`the user kept the current PDF in focus instead of "${label}".`);
+  target.path = useStore.getState().doc?.path ?? path;
+  return { summary: `Switched to ${label}`, data: { ok: true, document: label, pageCount: pageCount() } };
+}
+
+async function readPages(from: number, to: number, path: string): Promise<ToolOutcome> {
+  const all = await pagesOf(path);
+  const count = all.length;
   const first = Math.max(1, Math.min(from, to));
   const last = Math.min(count, Math.max(from, to));
   if (first > last) throw new ToolError(`the document has ${count} pages.`);
-  const pages = (await documentPages()).filter((p) => p.page >= first && p.page <= last);
+  const pages = all.filter((p) => p.page >= first && p.page <= last);
   let budget = MAX_READ_CHARS;
   const out: { page: number; text: string }[] = [];
   for (const p of pages) {
@@ -133,14 +207,48 @@ async function readPages(from: number, to: number): Promise<ToolOutcome> {
   }
   const lastRead = out.at(-1)?.page ?? first;
   const range = first === lastRead ? `page ${first}` : `pages ${first}–${lastRead}`;
-  return { summary: `Read ${range}`, data: { pages: out, truncated: lastRead < last } };
+  return { summary: `Read ${range}${naming("of", path)}`, data: { document: labelOf(path), pageCount: count, pages: out, truncated: lastRead < last } };
 }
 
-async function find(query: string): Promise<ToolOutcome> {
-  const matches = await findText(query);
+async function find(query: string, path: string): Promise<ToolOutcome> {
+  await pagesOf(path);
+  const matches = await findText(query, path);
   const pages = [...new Set(matches.map((m) => m.page))];
   const where = pages.length ? ` (${pages.length === 1 ? "page" : "pages"} ${pages.slice(0, 6).join(", ")})` : "";
-  return { summary: `Searched for "${query}": ${matches.length === 1 ? "1 match" : `${matches.length} matches`}${where}`, data: { matches } };
+  return { summary: `Searched${naming("in", path)} for "${query}": ${matches.length === 1 ? "1 match" : `${matches.length} matches`}${where}`, data: { document: labelOf(path), matches } };
+}
+
+async function webSearch(query: string): Promise<ToolOutcome> {
+  let results;
+  try {
+    results = await searchWeb(query);
+  } catch (error) {
+    throw new ToolError(errorMessage(error));
+  }
+  return { summary: `Searched the web for "${query}"`, data: { results } };
+}
+
+/** The page read last, so its next part doesn't load it again. */
+let lastPage: { address: string; page: WebPage } | null = null;
+const MAX_PAGE_CHARS = 30_000;
+
+async function webPage(address: string, from: number): Promise<ToolOutcome> {
+  const start = Math.max(0, from);
+  let page = start && lastPage?.address === address ? lastPage.page : null;
+  if (!page) {
+    try {
+      page = await readWebPage(address);
+    } catch (error) {
+      throw new ToolError(errorMessage(error));
+    }
+    lastPage = { address, page };
+  }
+  const end = Math.min(page.text.length, start + MAX_PAGE_CHARS);
+  const host = new URL(page.url).hostname.replace(/^www\./, "");
+  return {
+    summary: `Read ${page.title ? `"${shorten(page.title)}" on ${host}` : host}`,
+    data: { url: page.url, title: page.title, text: page.text.slice(start, end), ...(end < page.text.length ? { next: end } : {}), ...(start ? {} : { links: page.links }) },
+  };
 }
 
 /** Breaks lines that would run past the right edge of the page at word boundaries. */

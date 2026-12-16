@@ -205,6 +205,8 @@ export interface Backend {
   documentInventory(pageIndex?: number): Promise<Inventory>;
   /** An image file's bytes, from a path or an http(s) address. */
   imageFetch(source: string): Promise<Uint8Array>;
+  /** A public web page or file: where redirects ended, its type and its bytes. */
+  webFetch(url: string): Promise<{ url: string; contentType: string; bytes: Uint8Array }>;
 }
 
 export const isTauri = "__TAURI_INTERNALS__" in window;
@@ -263,6 +265,13 @@ const tauriBackend: Backend = {
   fontsBytes: async (path) => bytes(await invoke<ArrayBuffer>("fonts_bytes", { path })),
   documentInventory: (pageIndex) => invoke("document_inventory", { pageIndex: pageIndex ?? null }),
   imageFetch: async (source) => bytes(await invoke<ArrayBuffer>("image_fetch", { source })),
+  webFetch: async (url) => {
+    // One line of JSON, then the body.
+    const reply = bytes(await invoke<ArrayBuffer>("web_fetch", { url }));
+    const end = reply.indexOf(10);
+    const head = JSON.parse(new TextDecoder().decode(reply.subarray(0, end))) as { url: string; contentType: string };
+    return { ...head, bytes: reply.slice(end + 1) };
+  },
 };
 
 /** Browser stand-in: serves /qa/sample.pdf and keeps recents in memory. Edits are no-ops. */
@@ -323,6 +332,9 @@ function createFakeBackend(): Backend {
     documentInventory: async () => ({ images: [], colors: [], fonts: [] }),
     imageFetch: async () => {
       throw { kind: "ai", message: "Images can be added in the app, not in the browser preview." } satisfies BackendError;
+    },
+    webFetch: async () => {
+      throw { kind: "ai", message: "Web pages can be read in the app, not in the browser preview." } satisfies BackendError;
     },
     fontsDownload: async () => {
       throw { kind: "ai", message: "Fonts work in the app, not in the browser preview." } satisfies BackendError;

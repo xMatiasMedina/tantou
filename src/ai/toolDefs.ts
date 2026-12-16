@@ -10,7 +10,7 @@ export const TOOL_DEFS: AiToolDef[] = [
     description: "Returns the text of a range of pages. Use it for pages whose text is not in the conversation yet.",
     parameters: {
       type: "object",
-      properties: { from: page, to: { type: "integer", description: "Last page to read (inclusive)." } },
+      properties: { from: page, to: { type: "integer", description: "Last page to read (inclusive)." }, document: { type: "string", description: "Name of another open PDF. Leave out for the one in focus." } },
       required: ["from", "to"],
     },
   },
@@ -18,7 +18,27 @@ export const TOOL_DEFS: AiToolDef[] = [
     name: "find_text",
     description:
       "Finds a word or phrase in the document. Returns each match's page and box (x, y = top-left corner, width, height) in points from the page's top-left corner. Use it to place text next to a label.",
+    parameters: { type: "object", properties: { query: { type: "string" }, document: { type: "string", description: "Name of another open PDF. Leave out for the one in focus." } }, required: ["query"] },
+  },
+  {
+    name: "switch_document",
+    description:
+      "Puts another open PDF in focus, so the tools that change, inspect or show a document work on it. If the PDF in focus has unsaved changes, the user is asked to save them first and may cancel.",
+    parameters: { type: "object", properties: { document: { type: "string", description: "Name of the open PDF." } }, required: ["document"] },
+  },
+  {
+    name: "web_search",
+    description: "Searches the web. Returns titles, addresses and short snippets; read the promising ones with read_web_page before relying on them.",
     parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+  },
+  {
+    name: "read_web_page",
+    description: "Returns the text and links of a public web page or an online PDF. Long pages come in parts: pass the next value back as from to go on.",
+    parameters: {
+      type: "object",
+      properties: { url: { type: "string", description: "Full address, such as https://example.com/page." }, from: { type: "integer", description: "Where to start, from an earlier answer's next. Leave out for the beginning." } },
+      required: ["url"],
+    },
   },
   {
     name: "add_text",

@@ -1,8 +1,10 @@
 // A small Markdown subset for assistant answers, built as React elements (no
 // HTML strings, so nothing the model writes can run): paragraphs, headings,
 // bullet and numbered lists, tables, bold, italic, inline code, code blocks,
-// and page mentions ("page 3", "página 3", "3ページ") turned into links.
+// web links (opened in the browser), and page mentions ("page 3", "página 3",
+// "3ページ") turned into links.
 import { Fragment, type ReactNode } from "react";
+import { openExternal } from "../host";
 
 type Block =
   | { kind: "p" | "h"; text: string }
@@ -68,29 +70,51 @@ function blocks(source: string): Block[] {
 }
 
 const PAGE_MENTION = String.raw`\b(?:pages?|p\.|p[áa]ginas?|p[áa]g\.)\s*\d+(?:\s*[–-]\s*\d+)?|\d+(?:\s*[〜~–-]\s*\d+)?\s*ページ`;
-const INLINE = new RegExp(String.raw`(\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_|` + "`[^`]+`|" + PAGE_MENTION + ")", "gi");
+const MARKDOWN_LINK = String.raw`\[[^\]\n]+\]\(https?:\/\/(?:[^\s()]|\([^\s()]*\))+\)`;
+const BARE_LINK = String.raw`https?:\/\/[^\s<>"'|*]+[^\s<>"'|*.,;:!?)\]]`;
+const INLINE = new RegExp(String.raw`(${MARKDOWN_LINK}|${BARE_LINK}|\*\*[^*]+\*\*|(?<!\w)__[^_]+__(?!\w)|\*[^*\s][^*]*\*|(?<!\w)_[^_\s][^_]*_(?!\w)|` + "`[^`]+`|" + PAGE_MENTION + ")", "gi");
 
-function inline(text: string, goTo: (page: number) => void): ReactNode[] {
+/** Goes to a page; `before` is the text leading up to the mention, which may name the PDF. */
+export type GoTo = (page: number, before: string) => void;
+
+function inline(text: string, goTo: GoTo): ReactNode[] {
   const parts = text.split(INLINE);
   return parts.map((part, i) => {
     if (i % 2 === 0) return <Fragment key={i}>{part}</Fragment>;
-    if (/^(\*\*|__)/.test(part)) return <strong key={i}>{part.slice(2, -2)}</strong>;
+    const link = /^\[([^\]]+)\]\((.+)\)$/.exec(part) ?? (/^https?:/.test(part) ? [part, part, part] : null);
+    if (link) {
+      return (
+        <a
+          key={i}
+          className="page-link"
+          href={link[2]}
+          title={link[2]}
+          onClick={(e) => {
+            e.preventDefault();
+            void openExternal(link[2]);
+          }}
+        >
+          {link[1]}
+        </a>
+      );
+    }
+    if (/^(\*\*|__)/.test(part)) return <strong key={i}>{inline(part.slice(2, -2), goTo)}</strong>;
     if (part.startsWith("`")) return <code key={i}>{part.slice(1, -1)}</code>;
-    if (/^[*_]/.test(part)) return <em key={i}>{part.slice(1, -1)}</em>;
+    if (/^[*_]/.test(part)) return <em key={i}>{inline(part.slice(1, -1), goTo)}</em>;
     const page = Number(/\d+/.exec(part)?.[0]);
     return (
-      <button key={i} type="button" className="page-link" onClick={() => goTo(page)}>
+      <button key={i} type="button" className="page-link" onClick={() => goTo(page, parts.slice(0, i).join(""))}>
         {part}
       </button>
     );
   });
 }
 
-function lines(text: string, goTo: (page: number) => void): ReactNode[] {
+function lines(text: string, goTo: GoTo): ReactNode[] {
   return text.split("\n").flatMap((line, i) => (i ? [<br key={`br${i}`} />, ...inline(line, goTo)] : inline(line, goTo)));
 }
 
-export function Markdown({ text, goTo }: { text: string; goTo: (page: number) => void }) {
+export function Markdown({ text, goTo }: { text: string; goTo: GoTo }) {
   return (
     <>
       {blocks(text).map((block, i) => {

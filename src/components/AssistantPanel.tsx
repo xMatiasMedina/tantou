@@ -1,25 +1,54 @@
 import { Button, Spinner, Tooltip } from "@fluentui/react-components";
-import { ArrowUp16Filled, Broom20Regular, Dismiss12Regular, Dismiss20Regular, ErrorCircle16Filled, Settings20Regular, Sparkle20Regular, Stop16Filled } from "@fluentui/react-icons";
-import { useEffect, useRef, useState } from "react";
+import { Add20Regular, ArrowUp16Filled, Dismiss12Regular, Dismiss20Regular, ErrorCircle16Filled, Settings20Regular, Sparkle20Regular, Stop16Filled } from "@fluentui/react-icons";
+import { memo, useEffect, useRef } from "react";
 import { controller } from "../actions";
-import { ask, clearConversation, dropQuote, stop, syncDocument, toggleAssistant, useAssistant, visibleText, type ChatEntry, type Quote } from "../ai/assistant";
+import { activeChat, ask, dropQuote, newChat, setDraft, stop, toggleAssistant, useAssistant, visibleText, type ChatEntry, type Quote } from "../ai/assistant";
 import { Markdown } from "../ai/markdown";
+import { labelOf, openDocuments, samePath } from "../ai/openDocuments";
 import { useStore } from "../store";
+import { addTab, focusDocument, useTabs } from "../tabs";
 import { openSettings } from "../ui-bridge";
+import { useAssistantWidth } from "./AssistantResizer";
+import { ChatSwitcher } from "./ChatSwitcher";
 
+const SEVERAL = "Compare the open PDFs: what matches and what differs?";
 const SUGGESTIONS = ["Summarize this document", "List the dates, amounts and names in it", "Add today's date at the top of the first page"];
 
-const goTo = (page: number) => {
+const settled = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
+/** Goes to a page of `path`, bringing that PDF into focus (or opening it again) first. */
+async function goTo(page: number, path: string | null | undefined): Promise<void> {
+  if (path && !samePath(path, useStore.getState().doc?.path)) {
+    if (!(await focusDocument(path))) await addTab(path, true);
+    if (!samePath(path, useStore.getState().doc?.path)) return;
+    // The tab comes back to where it was first; then the page.
+    await settled();
+  }
   const count = controller.document?.numPages ?? 0;
   if (page >= 1 && page <= count) controller.goToPage(page);
-};
+}
+
+/** The open PDF named right before a page mention, as in "(Report.pdf, page 3)". */
+function namedBefore(before: string): string | null {
+  const text = before.slice(-200).toLowerCase();
+  let best: { path: string; end: number } | null = null;
+  for (const doc of openDocuments()) {
+    for (const name of [doc.label, doc.label.replace(/\.pdf$/i, "")]) {
+      const at = text.lastIndexOf(name.toLowerCase());
+      const end = at + name.length;
+      if (at >= 0 && end > (best?.end ?? 0)) best = { path: doc.path, end };
+    }
+  }
+  // Only when nothing but punctuation and page numbers stands between the name and the mention.
+  return best && /^[\s.,:;()"'*`–-]*(pdf[\s,"'*`]*)?((pages?|p\.)?\s*\d+\s*(,|and|&)\s*)*$/i.test(text.slice(best.end)) ? best.path : null;
+}
 
 /** The selected text a question is about; clicking it goes to its page. */
 function QuoteBlock({ quote, onRemove }: { quote: Quote; onRemove?: () => void }) {
   const { page } = quote;
   return (
     <div className="quote">
-      <button type="button" className="quote-body" title={page ? `Go to page ${page}` : undefined} disabled={!page} onClick={() => page && goTo(page)}>
+      <button type="button" className="quote-body" title={page ? `Go to page ${page}` : undefined} disabled={!page} onClick={() => page && void goTo(page, quote.path)}>
         <span className="quote-page">{page ? `Selected text, page ${page}` : "Selected text"}</span>
         <span className="quote-text">{quote.text}</span>
       </button>
@@ -32,14 +61,18 @@ function QuoteBlock({ quote, onRemove }: { quote: Quote; onRemove?: () => void }
   );
 }
 
-function Entry({ entry }: { entry: ChatEntry }) {
+/** Memoized: typing in the message field must not draw a long chat again. */
+const Entry = memo(function Entry({ entry, about }: { entry: ChatEntry; about?: string }) {
   switch (entry.kind) {
     case "user":
       return (
-        <div className="chat-user">
-          {entry.quote && <QuoteBlock quote={entry.quote} />}
-          {entry.text}
-        </div>
+        <>
+          {about && <div className="chat-about">{about}</div>}
+          <div className="chat-user">
+            {entry.quote && <QuoteBlock quote={entry.quote} />}
+            {entry.text}
+          </div>
+        </>
       );
     case "activity":
       return <div className={`chat-activity${entry.failed ? " failed" : ""}`}>{entry.text}</div>;
@@ -54,7 +87,7 @@ function Entry({ entry }: { entry: ChatEntry }) {
       const text = visibleText(entry.text);
       return text ? (
         <div className="chat-answer">
-          <Markdown text={text} goTo={goTo} />
+          <Markdown text={text} goTo={(page, before) => void goTo(page, namedBefore(before) ?? entry.path)} />
         </div>
       ) : (
         <div className="chat-thinking" aria-live="polite">
@@ -63,28 +96,23 @@ function Entry({ entry }: { entry: ChatEntry }) {
       );
     }
   }
-}
+});
 
 export function AssistantPanel() {
-  const entries = useAssistant((s) => s.entries);
-  const busy = useAssistant((s) => s.busy);
+  const { id: chatId, entries, busy, quote, draft } = useAssistant(activeChat);
+  const several = useTabs((s) => s.tabs.length > 1);
+  const { width, handle } = useAssistantWidth();
   const settings = useAssistant((s) => s.settings);
   const agent = useAssistant((s) => s.agent);
-  const quote = useAssistant((s) => s.quote);
   const subscription = agent?.mode === "subscription" ? agent.providers.find((p) => p.id === agent.provider) : undefined;
-  const docPath = useStore((s) => s.doc?.path);
-  const [draft, setDraft] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => syncDocument(), [docPath]);
-  useEffect(() => inputRef.current?.focus(), []);
-  // "Ask AI": ready to type. Waits for the closing menu to let go of the focus.
+  // Opened, another chat or "Ask AI": ready to type. Waits for a closing menu to let go of the focus.
   useEffect(() => {
-    if (!quote) return;
     const timer = setTimeout(() => inputRef.current?.focus(), 60);
     return () => clearTimeout(timer);
-  }, [quote]);
+  }, [quote, chatId]);
 
   // Follow the conversation while it grows, unless the user scrolled up to read.
   const pinned = useRef(true);
@@ -92,6 +120,11 @@ export function AssistantPanel() {
     const log = logRef.current;
     if (log && pinned.current) log.scrollTop = log.scrollHeight;
   }, [entries]);
+  useEffect(() => {
+    pinned.current = true;
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [chatId]);
 
   // A new install has no service yet: point to Settings instead of failing on the first question.
   const needsSignIn = subscription !== undefined && !subscription.signedIn;
@@ -101,21 +134,18 @@ export function AssistantPanel() {
 
   const send = (text: string) => {
     if (!text.trim() || busy || needsSetup) return;
-    setDraft("");
     pinned.current = true;
     void ask(text);
   };
 
   return (
-    <aside className="assistant" aria-label="Assistant">
+    <aside className="assistant" aria-label="Assistant" style={{ width }}>
+      {handle}
       <header className="assistant-head">
         <Sparkle20Regular className="assistant-mark" />
-        <div className="assistant-title">
-          <span>Assistant</span>
-          {modelLabel && <span className="assistant-model">{modelLabel}</span>}
-        </div>
-        <Tooltip content="New conversation" relationship="label" withArrow>
-          <Button appearance="subtle" size="small" icon={<Broom20Regular />} onClick={clearConversation} disabled={!entries.length} />
+        <ChatSwitcher detail={modelLabel} />
+        <Tooltip content="New chat" relationship="label" withArrow>
+          <Button appearance="subtle" size="small" icon={<Add20Regular />} onClick={newChat} disabled={!entries.length} />
         </Tooltip>
         <Tooltip content="AI settings" relationship="label" withArrow>
           <Button appearance="subtle" size="small" icon={<Settings20Regular />} onClick={openSettings} />
@@ -135,7 +165,7 @@ export function AssistantPanel() {
       >
         {entries.length === 0 ? (
           <div className="assistant-empty">
-            <p className="assistant-empty-title">Ask about this PDF, or ask for a change.</p>
+            <p className="assistant-empty-title">{several ? "Ask about any of the open PDFs, or ask for a change." : "Ask about this PDF, or ask for a change."}</p>
             <p className="assistant-empty-text">Changes appear as unsaved edits until you save.</p>
             {needsSignIn && (
               <p className="assistant-empty-text">
@@ -165,7 +195,7 @@ export function AssistantPanel() {
               </p>
             )}
             <div className="assistant-suggestions">
-              {SUGGESTIONS.map((s) => (
+              {(several ? [SUGGESTIONS[0], SEVERAL, ...SUGGESTIONS.slice(1)] : SUGGESTIONS).map((s) => (
                 <button key={s} type="button" className="suggestion" onClick={() => send(s)} disabled={busy || needsSetup}>
                   {s}
                 </button>
@@ -173,7 +203,13 @@ export function AssistantPanel() {
             </div>
           </div>
         ) : (
-          entries.map((entry) => <Entry key={entry.id} entry={entry} />)
+          entries.map((entry) => {
+            // Names the PDF a question was about whenever it isn't the one before's.
+            const questions = entry.kind === "user" ? entries.slice(0, entries.indexOf(entry) + 1).filter((e) => e.kind === "user") : [];
+            const before = questions.at(-2);
+            const about = entry.path && (before ? !samePath(before.path, entry.path) : several) ? labelOf(entry.path) : undefined;
+            return <Entry key={entry.id} entry={entry} about={about} />;
+          })
         )}
       </div>
 
