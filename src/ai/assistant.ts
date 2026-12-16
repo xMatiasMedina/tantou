@@ -11,10 +11,19 @@ import { formFieldCount } from "./formFields";
 import { buildSystemPrompt, CHARS_PER_TOKEN, DEFAULT_CONTEXT, DOCUMENT_SHARE } from "./prompt";
 import { runTool, TOOL_DEFS } from "./tools";
 
+/** Text selected in the document that a question is about. */
+export interface Quote {
+  text: string;
+  /** Page it starts on, from 1; null when unknown. */
+  page: number | null;
+}
+
 export interface ChatEntry {
   id: string;
   kind: "user" | "assistant" | "activity" | "error";
   text: string;
+  /** The selected text a user's question is about. */
+  quote?: Quote;
   /** Assistant entry still waiting for its first words. */
   thinking?: boolean;
   failed?: boolean;
@@ -29,6 +38,8 @@ interface AssistantState {
   contextLength: number | null;
   entries: ChatEntry[];
   busy: boolean;
+  /** Selected text attached to the next question ("Ask AI" in the right-click menu). */
+  quote: Quote | null;
   /** The document this conversation is about. */
   docPath: string | null;
 }
@@ -40,6 +51,7 @@ export const useAssistant = create<AssistantState>()(() => ({
   contextLength: null,
   entries: [],
   busy: false,
+  quote: null,
   docPath: null,
 }));
 
@@ -116,6 +128,26 @@ export function toggleAssistant(open = !useAssistant.getState().open): void {
   }
 }
 
+/** Longest selection sent with a question; the model can read the rest in the document. */
+const MAX_QUOTE = 12_000;
+
+/** Opens the assistant with the selected text attached to the next question. */
+export function askAbout(text: string, page: number | null): void {
+  const clean = text.trim();
+  if (!clean) return;
+  toggleAssistant(true);
+  useAssistant.setState({ quote: { text: clean.slice(0, MAX_QUOTE), page } });
+}
+
+export const dropQuote = () => useAssistant.setState({ quote: null });
+
+/** The question as the model gets it, with the text it is about. */
+function withQuote(question: string, quote: Quote | null): string {
+  if (!quote) return question;
+  const where = quote.page ? ` on page ${quote.page}` : "";
+  return `I selected this text${where} of the document:\n\n<selection>\n${quote.text}\n</selection>\n\n${question}`;
+}
+
 /** Starts over when the window now shows a different document. */
 export function syncDocument(): void {
   const path = useStore.getState().doc?.path ?? null;
@@ -133,7 +165,7 @@ function startOver(docPath: string | null): void {
   history = [];
   void backend.agentEndConversation(conversation).catch(() => undefined);
   conversation = crypto.randomUUID();
-  useAssistant.setState({ entries: [], docPath, busy: false });
+  useAssistant.setState({ entries: [], docPath, busy: false, quote: null });
 }
 
 function cancelRequest(id: string): Promise<void> {
@@ -207,14 +239,16 @@ export async function ask(question: string): Promise<void> {
   if (!text || useAssistant.getState().busy || !controller.document) return;
   syncDocument();
   if (!useAssistant.getState().settings || !useAssistant.getState().agent) await refreshAiSettings();
-  if (usesAgent()) return askAgent(text);
+  const quote = useAssistant.getState().quote;
+  dropQuote();
+  if (usesAgent()) return askAgent(text, quote);
   requestIsAgent = false;
   const mine = epoch;
   const current = () => mine === epoch;
   useAssistant.setState({ busy: true });
   stopped = false;
-  push({ kind: "user", text });
-  history.push({ role: "user", content: text });
+  push({ kind: "user", text, quote: quote ?? undefined });
+  history.push({ role: "user", content: withQuote(text, quote) });
   trimHistory();
   try {
     for (let round = 0; round < MAX_ROUNDS; round++) {
@@ -296,15 +330,16 @@ async function agentContext(): Promise<string> {
 }
 
 /** One question to the subscription provider's agent, which runs its own tool loop. */
-async function askAgent(text: string): Promise<void> {
+async function askAgent(text: string, quote: Quote | null): Promise<void> {
   const mine = epoch;
   const current = () => mine === epoch;
   useAssistant.setState({ busy: true });
   stopped = false;
   requestIsAgent = true;
-  push({ kind: "user", text });
+  push({ kind: "user", text, quote: quote ?? undefined });
   const context = await agentContext();
-  history.push({ role: "user", content: text });
+  const prompt = withQuote(text, quote);
+  history.push({ role: "user", content: prompt });
   // Words go into the newest answer bubble; tool activity closes it, and the
   // words after it start a new one, so the log reads in order.
   let answerId = push({ kind: "assistant", text: "", thinking: true });
@@ -352,7 +387,7 @@ async function askAgent(text: string): Promise<void> {
   };
   requestId = crypto.randomUUID();
   try {
-    const answer = await backend.agentPrompt(requestId, conversation, context, text, TOOL_DEFS, onEvent);
+    const answer = await backend.agentPrompt(requestId, conversation, context, prompt, TOOL_DEFS, onEvent);
     flush();
     done = true;
     cancelAnimationFrame(frame);

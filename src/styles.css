@@ -1468,6 +1468,72 @@ textarea,
   padding: 4px 12px 12px;
 }
 
+/* Selected text a question is about: above the message field, and in the sent question. */
+.quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.06);
+}
+
+.quote-body {
+  all: unset;
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 12px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.quote-body:disabled {
+  cursor: default;
+}
+
+.quote-body:focus-visible,
+.quote-remove:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.quote-page {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--accent-text);
+}
+
+.quote-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-2);
+}
+
+.quote-remove {
+  all: unset;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 4px 4px 0 0;
+  border-radius: 50%;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.quote-remove:hover {
+  background: rgb(255 255 255 / 0.1);
+  color: var(--text-1);
+}
+
 /* The message field: text and button share one rounded block. */
 .composer {
   display: flex;

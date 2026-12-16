@@ -1,8 +1,8 @@
 import { Button, Spinner, Tooltip } from "@fluentui/react-components";
-import { ArrowUp16Filled, Broom20Regular, Dismiss20Regular, ErrorCircle16Filled, Settings20Regular, Sparkle20Regular, Stop16Filled } from "@fluentui/react-icons";
+import { ArrowUp16Filled, Broom20Regular, Dismiss12Regular, Dismiss20Regular, ErrorCircle16Filled, Settings20Regular, Sparkle20Regular, Stop16Filled } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
 import { controller } from "../actions";
-import { ask, clearConversation, stop, syncDocument, toggleAssistant, useAssistant, visibleText, type ChatEntry } from "../ai/assistant";
+import { ask, clearConversation, dropQuote, stop, syncDocument, toggleAssistant, useAssistant, visibleText, type ChatEntry, type Quote } from "../ai/assistant";
 import { Markdown } from "../ai/markdown";
 import { useStore } from "../store";
 import { openSettings } from "../ui-bridge";
@@ -14,10 +14,33 @@ const goTo = (page: number) => {
   if (page >= 1 && page <= count) controller.goToPage(page);
 };
 
+/** The selected text a question is about; clicking it goes to its page. */
+function QuoteBlock({ quote, onRemove }: { quote: Quote; onRemove?: () => void }) {
+  const { page } = quote;
+  return (
+    <div className="quote">
+      <button type="button" className="quote-body" title={page ? `Go to page ${page}` : undefined} disabled={!page} onClick={() => page && goTo(page)}>
+        <span className="quote-page">{page ? `Selected text, page ${page}` : "Selected text"}</span>
+        <span className="quote-text">{quote.text}</span>
+      </button>
+      {onRemove && (
+        <button type="button" className="quote-remove" aria-label="Remove the selected text" onClick={onRemove}>
+          <Dismiss12Regular />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Entry({ entry }: { entry: ChatEntry }) {
   switch (entry.kind) {
     case "user":
-      return <div className="chat-user">{entry.text}</div>;
+      return (
+        <div className="chat-user">
+          {entry.quote && <QuoteBlock quote={entry.quote} />}
+          {entry.text}
+        </div>
+      );
     case "activity":
       return <div className={`chat-activity${entry.failed ? " failed" : ""}`}>{entry.text}</div>;
     case "error":
@@ -47,6 +70,7 @@ export function AssistantPanel() {
   const busy = useAssistant((s) => s.busy);
   const settings = useAssistant((s) => s.settings);
   const agent = useAssistant((s) => s.agent);
+  const quote = useAssistant((s) => s.quote);
   const subscription = agent?.mode === "subscription" ? agent.providers.find((p) => p.id === agent.provider) : undefined;
   const docPath = useStore((s) => s.doc?.path);
   const [draft, setDraft] = useState("");
@@ -55,6 +79,12 @@ export function AssistantPanel() {
 
   useEffect(() => syncDocument(), [docPath]);
   useEffect(() => inputRef.current?.focus(), []);
+  // "Ask AI": ready to type. Waits for the closing menu to let go of the focus.
+  useEffect(() => {
+    if (!quote) return;
+    const timer = setTimeout(() => inputRef.current?.focus(), 60);
+    return () => clearTimeout(timer);
+  }, [quote]);
 
   // Follow the conversation while it grows, unless the user scrolled up to read.
   const pinned = useRef(true);
@@ -154,6 +184,7 @@ export function AssistantPanel() {
           send(draft);
         }}
       >
+        {quote && <QuoteBlock quote={quote} onRemove={dropQuote} />}
         {/* One field: the text on top, the button inside it. A click anywhere in it types. */}
         <div
           className="composer"
@@ -167,7 +198,7 @@ export function AssistantPanel() {
             ref={inputRef}
             rows={1}
             value={draft}
-            placeholder="Ask, or describe a change"
+            placeholder={quote ? "Ask about this text" : "Ask, or describe a change"}
             aria-label="Message to the assistant"
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {

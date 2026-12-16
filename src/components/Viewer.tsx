@@ -1,11 +1,11 @@
 import { Menu, MenuItem, MenuList, MenuPopover, type PositioningVirtualElement } from "@fluentui/react-components";
-import { Copy20Regular, Highlight20Regular } from "@fluentui/react-icons";
+import { Copy20Regular, Highlight20Regular, Sparkle20Regular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
 import { addTextAt, controller, pageBaseSize } from "../actions";
 import { beginInk } from "../drawing";
 import { openExternal } from "../host";
 import { displayToBase } from "../pdf/geometry";
-import { useAssistant } from "../ai/assistant";
+import { askAbout, useAssistant } from "../ai/assistant";
 import { hasSelectedText, highlightAt, highlightSelection, type HighlightTarget } from "../highlight";
 import { HighlightMenu } from "./HighlightMenu";
 import { useStore } from "../store";
@@ -31,7 +31,7 @@ export function Viewer() {
   const assistantOpen = useAssistant((s) => s.open);
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
-  const [copyMenu, setCopyMenu] = useState<{ x: number; y: number; text: string; canHighlight: boolean } | null>(null);
+  const [copyMenu, setCopyMenu] = useState<{ x: number; y: number; text: string; page: number | null; canHighlight: boolean } | null>(null);
   const [highlightMenu, setHighlightMenu] = useState<{ x: number; y: number; target: HighlightTarget } | null>(null);
 
   useEffect(() => {
@@ -104,7 +104,10 @@ export function Viewer() {
     const text = selection?.toString() ?? "";
     if (text.trim() && container.contains(selection?.anchorNode ?? null)) {
       e.preventDefault();
-      setCopyMenu({ x: e.clientX, y: e.clientY, text, canHighlight: hasSelectedText(container) });
+      const start = selection?.getRangeAt(0).startContainer;
+      const startEl = start instanceof Element ? start : start?.parentElement;
+      const page = Number(startEl?.closest<HTMLElement>(".page[data-page-number]")?.dataset.pageNumber) || null;
+      setCopyMenu({ x: e.clientX, y: e.clientY, text, page, canHighlight: hasSelectedText(container) });
       return;
     }
     const { clientX: x, clientY: y } = e;
@@ -158,6 +161,9 @@ export function Viewer() {
                 Highlight
               </MenuItem>
             )}
+            <MenuItem icon={<Sparkle20Regular />} onClick={() => copyMenu && askAbout(copyMenu.text, copyMenu.page)}>
+              Ask AI
+            </MenuItem>
           </MenuList>
         </MenuPopover>
       </Menu>
