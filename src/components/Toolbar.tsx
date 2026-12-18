@@ -119,7 +119,7 @@ export function Toolbar() {
         <Tip label="Pages">
           <ToggleButton appearance="subtle" icon={<PanelLeft20Regular />} aria-label="Pages" checked={sidebarOpen} onClick={toggleSidebar} />
         </Tip>
-        <Tip label="Refresh: reload the file from disk">
+        <Tip label="Refresh">
           <Button appearance="subtle" icon={<ArrowClockwise20Regular />} aria-label="Refresh" onClick={() => void refreshDocument()} disabled={disabled} />
         </Tip>
         <span className="doc-name" title={doc?.path}>
@@ -168,13 +168,13 @@ export function Toolbar() {
       </div>
 
       <div className="tb-group tb-end">
-        <Tip label="Add text: click where it goes">
+        <Tip label="Add text">
           <ToggleButton appearance="subtle" icon={<TextAddT20Regular />} checked={tool === "text"} onClick={() => setTool(tool === "text" ? "none" : "text")} disabled={disabled} aria-label="Text" />
         </Tip>
         <Tip label="Draw on the page">
           <ToggleButton appearance="subtle" icon={<InkingTool20Regular />} checked={drawing} onClick={() => setTool(drawing ? "none" : "draw")} disabled={disabled} aria-label="Draw" />
         </Tip>
-        <Tip label="Ruler: move it, turn it, draw straight along it">
+        <Tip label="Ruler">
           <ToggleButton appearance="subtle" icon={<Ruler20Regular />} aria-label="Ruler" checked={ruler} onClick={toggleRuler} />
         </Tip>
         <Tip label="Insert a PNG or JPEG image">
@@ -182,7 +182,7 @@ export function Toolbar() {
         </Tip>
         <Menu positioning="below-end">
           <MenuTrigger disableButtonEnhancement>
-            <Tooltip content="Add a shape: rectangle, ellipse, line or arrow" relationship="label" withArrow positioning="below">
+            <Tooltip content="Add a shape" relationship="label" withArrow positioning="below">
               <Button appearance="subtle" icon={<Shapes20Regular />} disabled={disabled} aria-label="Shapes">
                 <ChevronDown12Regular className="tb-chevron" />
               </Button>
@@ -208,7 +208,7 @@ export function Toolbar() {
         <Tip label="Add a signature">
           <Button appearance="subtle" icon={<Signature20Regular />} onClick={() => void sign()} disabled={disabled} aria-label="Sign" />
         </Tip>
-        <Tip label="Organize pages: add, remove or split">
+        <Tip label="Organize pages">
           <Button appearance="subtle" icon={<DocumentMultiple20Regular />} onClick={openOrganize} disabled={disabled} aria-label="Organize" />
         </Tip>
         <BlueprintMenu disabled={disabled} />

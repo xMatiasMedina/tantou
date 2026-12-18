@@ -40,7 +40,7 @@ export function BlueprintMenu({ disabled }: { disabled: boolean }) {
     <>
       <Menu positioning="below-end">
         <MenuTrigger disableButtonEnhancement>
-          <Tooltip content="Specialized tools: measure to scale, layers" relationship="label" withArrow positioning="below">
+          <Tooltip content="Specialized tools" relationship="label" withArrow positioning="below">
             <Button appearance={active ? "primary" : "subtle"} className={active ? "tb-active" : undefined} icon={<Toolbox20Regular />} disabled={disabled} aria-label="Specialized">
               <ChevronDown12Regular className="tb-chevron" />
             </Button>
