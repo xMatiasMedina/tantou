@@ -11,6 +11,7 @@ import {
   DocumentMultiple20Regular,
   FolderOpen20Regular,
   FullScreenMaximize20Regular,
+  Ruler20Regular,
   Home20Regular,
   InkingTool20Regular,
   MoreHorizontal20Regular,
@@ -23,14 +24,22 @@ import {
   Settings20Regular,
   Signature20Regular,
   Image20Regular,
+  ArrowUpRight20Regular,
+  ChevronDown12Regular,
+  Circle20Regular,
+  Line20Regular,
+  Shapes20Regular,
+  Square20Regular,
   Sparkle20Regular,
   TextAddT20Regular,
   ZoomIn20Regular,
   ZoomOut20Regular,
 } from "@fluentui/react-icons";
 import { useEffect, useState, type ReactElement } from "react";
-import { closeToHub, controller, insertImage, openWithDialog, print, refreshDocument, revealCurrent, revertToSaved, save, sign } from "../actions";
+import { closeToHub, controller, insertImage, insertShape, openWithDialog, print, refreshDocument, revealCurrent, revertToSaved, save, sign } from "../actions";
 import { toggleAssistant, useAssistant } from "../ai/assistant";
+import { BlueprintMenu } from "./BlueprintMenu";
+import { toggleRuler, useRuler } from "./Ruler";
 import { toggleFullscreen } from "../host";
 import { isDirty, useStore } from "../store";
 import { openOrganize, openSettings } from "../ui-bridge";
@@ -99,6 +108,7 @@ export function Toolbar() {
   const redo = useStore((s) => s.redo);
   const disabled = busy !== null;
   const assistantOpen = useAssistant((s) => s.open);
+  const ruler = useRuler((s) => s.shown);
 
   return (
     <div className="toolbar" role="toolbar" aria-label="Document">
@@ -159,34 +169,51 @@ export function Toolbar() {
 
       <div className="tb-group tb-end">
         <Tip label="Add text: click where it goes">
-          <ToggleButton appearance="subtle" icon={<TextAddT20Regular />} checked={tool === "text"} onClick={() => setTool(tool === "text" ? "none" : "text")} disabled={disabled}>
-            <span className="tb-label">Text</span>
-          </ToggleButton>
+          <ToggleButton appearance="subtle" icon={<TextAddT20Regular />} checked={tool === "text"} onClick={() => setTool(tool === "text" ? "none" : "text")} disabled={disabled} aria-label="Text" />
         </Tip>
         <Tip label="Draw on the page">
-          <ToggleButton appearance="subtle" icon={<InkingTool20Regular />} checked={drawing} onClick={() => setTool(drawing ? "none" : "draw")} disabled={disabled}>
-            <span className="tb-label">Draw</span>
-          </ToggleButton>
+          <ToggleButton appearance="subtle" icon={<InkingTool20Regular />} checked={drawing} onClick={() => setTool(drawing ? "none" : "draw")} disabled={disabled} aria-label="Draw" />
+        </Tip>
+        <Tip label="Ruler: move it, turn it, draw straight along it">
+          <ToggleButton appearance="subtle" icon={<Ruler20Regular />} aria-label="Ruler" checked={ruler} onClick={toggleRuler} />
         </Tip>
         <Tip label="Insert a PNG or JPEG image">
-          <Button appearance="subtle" icon={<Image20Regular />} onClick={() => void insertImage()} disabled={disabled}>
-            <span className="tb-label">Image</span>
-          </Button>
+          <Button appearance="subtle" icon={<Image20Regular />} onClick={() => void insertImage()} disabled={disabled} aria-label="Image" />
         </Tip>
+        <Menu positioning="below-end">
+          <MenuTrigger disableButtonEnhancement>
+            <Tooltip content="Add a shape: rectangle, ellipse, line or arrow" relationship="label" withArrow positioning="below">
+              <Button appearance="subtle" icon={<Shapes20Regular />} disabled={disabled} aria-label="Shapes">
+                <ChevronDown12Regular className="tb-chevron" />
+              </Button>
+            </Tooltip>
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <MenuItem icon={<Square20Regular />} onClick={() => insertShape("rect")}>
+                Rectangle
+              </MenuItem>
+              <MenuItem icon={<Circle20Regular />} onClick={() => insertShape("ellipse")}>
+                Ellipse
+              </MenuItem>
+              <MenuItem icon={<Line20Regular />} onClick={() => insertShape("line")}>
+                Line
+              </MenuItem>
+              <MenuItem icon={<ArrowUpRight20Regular />} onClick={() => insertShape("arrow")}>
+                Arrow
+              </MenuItem>
+            </MenuList>
+          </MenuPopover>
+        </Menu>
         <Tip label="Add a signature">
-          <Button appearance="subtle" icon={<Signature20Regular />} onClick={() => void sign()} disabled={disabled}>
-            <span className="tb-label">Sign</span>
-          </Button>
+          <Button appearance="subtle" icon={<Signature20Regular />} onClick={() => void sign()} disabled={disabled} aria-label="Sign" />
         </Tip>
         <Tip label="Organize pages: add, remove or split">
-          <Button appearance="subtle" icon={<DocumentMultiple20Regular />} onClick={openOrganize} disabled={disabled}>
-            <span className="tb-label tb-label-secondary">Organize</span>
-          </Button>
+          <Button appearance="subtle" icon={<DocumentMultiple20Regular />} onClick={openOrganize} disabled={disabled} aria-label="Organize" />
         </Tip>
+        <BlueprintMenu disabled={disabled} />
         <Tip label="AI Assistant (Ctrl+B)">
-          <ToggleButton appearance="subtle" icon={<Sparkle20Regular />} checked={assistantOpen} onClick={() => toggleAssistant()}>
-            <span className="tb-label">Assistant</span>
-          </ToggleButton>
+          <ToggleButton appearance="subtle" icon={<Sparkle20Regular />} checked={assistantOpen} onClick={() => toggleAssistant()} aria-label="Assistant" />
         </Tip>
         <Divider vertical className="tb-divider" />
         {(canUndo || canRedo) && (
@@ -206,9 +233,7 @@ export function Toolbar() {
           <Button appearance="subtle" icon={<Print20Regular />} aria-label="Print" onClick={() => void print()} disabled={disabled} />
         </Tip>
         <Tip label={dirty ? "Save (Ctrl+S)" : "No changes to save"}>
-          <Button appearance={dirty ? "primary" : "subtle"} icon={<Save20Regular />} aria-label="Save" onClick={() => void save(false)} disabled={!dirty || disabled}>
-            {dirty && "Save"}
-          </Button>
+          <Button appearance={dirty ? "primary" : "subtle"} icon={<Save20Regular />} aria-label="Save" onClick={() => void save(false)} disabled={!dirty || disabled} />
         </Tip>
         <Menu positioning="below-end">
           <MenuTrigger disableButtonEnhancement>

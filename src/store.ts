@@ -62,8 +62,28 @@ export interface HighlightItem {
   color: string;
 }
 
-export type OverlayItem = TextItem | ImageItem | InkItem | HighlightItem;
-export type Tool = "none" | "text" | "draw" | "erase";
+/** A drawn shape; its strokes come from `shapeStrokes` (pdf/shapes.ts). */
+export interface ShapeItem {
+  id: string;
+  kind: "shape";
+  shape: "rect" | "ellipse" | "line" | "arrow";
+  page: number;
+  /** Box in base space; a line runs corner to corner across it. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** A line or arrow that runs from the bottom-left corner up to the top-right one. */
+  rising?: boolean;
+  /** An arrow that points at its left end instead of its right one. */
+  flip?: boolean;
+  color: string;
+  /** Line width in points. */
+  width: number;
+}
+
+export type OverlayItem = TextItem | ImageItem | InkItem | HighlightItem | ShapeItem;
+export type Tool = "none" | "text" | "draw" | "erase" | "measure" | "area" | "calibrate";
 
 export interface Pen {
   color: string;

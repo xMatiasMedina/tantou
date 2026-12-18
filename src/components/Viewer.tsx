@@ -8,6 +8,10 @@ import { displayToBase } from "../pdf/geometry";
 import { askAbout, useAssistant } from "../ai/assistant";
 import { hasSelectedText, highlightAt, highlightSelection, type HighlightTarget } from "../highlight";
 import { HighlightMenu } from "./HighlightMenu";
+import { ShapeMenu } from "./ShapeMenu";
+import { MeasureHint } from "./BlueprintMenu";
+import { Ruler } from "./Ruler";
+import { beginMeasure } from "../blueprint";
 import { useStore } from "../store";
 import { AssistantPanel } from "./AssistantPanel";
 import { DrawBar } from "./DrawBar";
@@ -99,7 +103,8 @@ export function Viewer() {
   // Selected text: Copy and Highlight. Otherwise, a highlight under the pointer: its colours.
   const onContextMenu = (e: React.MouseEvent) => {
     const container = containerRef.current;
-    if (!container || (e.target as Element).closest(".tantou-overlay .item, input, textarea, [contenteditable]")) return;
+    if (!container) return;
+    if ((e.target as Element).closest(".tantou-overlay .item, input, textarea, [contenteditable]")) return;
     const selection = window.getSelection();
     const text = selection?.toString() ?? "";
     if (text.trim() && container.contains(selection?.anchorNode ?? null)) {
@@ -128,7 +133,7 @@ export function Viewer() {
             tabIndex={0}
             onPointerDownCapture={(e) => {
               // Drawing takes the pointer before text selection, links or items can.
-              if (containerRef.current && beginInk(e.nativeEvent, containerRef.current)) {
+              if (containerRef.current && (beginInk(e.nativeEvent, containerRef.current) || beginMeasure(e.nativeEvent, containerRef.current))) {
                 e.preventDefault();
                 e.stopPropagation();
               }
@@ -145,6 +150,8 @@ export function Viewer() {
           {findOpen && <FindBar />}
           {tool === "text" && <div className="tool-hint">Click on a page to add text. Press Esc when you're done.</div>}
           {(tool === "draw" || tool === "erase") && <DrawBar />}
+          <MeasureHint />
+          <Ruler />
         </div>
         {assistantOpen && <AssistantPanel />}
       </div>
@@ -167,6 +174,7 @@ export function Viewer() {
           </MenuList>
         </MenuPopover>
       </Menu>
+      <ShapeMenu />
       <HighlightMenu target={highlightMenu?.target ?? null} at={highlightMenu ? pointTarget(highlightMenu.x, highlightMenu.y) : undefined} onClose={() => setHighlightMenu(null)} />
     </div>
   );

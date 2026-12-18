@@ -7,6 +7,7 @@ import { backend, errorMessage, fontFile, type EditOp, type FontFile, type PageP
 import * as host from "./host";
 import { DocumentController, OpenCancelled, type FindStatus, type ViewState } from "./pdf/controller";
 import { displayToBase, LINE_HEIGHT } from "./pdf/geometry";
+import { SHAPE_RED, type ShapeKind } from "./pdf/shapes";
 import { buildEditOps, printDocument, thumbnailDataUrl } from "./pdf/render";
 import { isDirty, newId, pendingItems, useStore } from "./store";
 import { askPagePosition, askPassword, askSignature, askUnsaved, notify } from "./ui-bridge";
@@ -410,6 +411,22 @@ async function imageToPng(file: File): Promise<{ src: string; aspect: number }> 
   return { src: canvas.toDataURL("image/png"), aspect: canvas.width / canvas.height };
 }
 
+/** Adds a red shape, centred in the visible part of the current page, and selects it. */
+export function insertShape(shape: ShapeKind): void {
+  const s = useStore.getState();
+  if (!controller.document) return;
+  const pageIndex = Math.max(0, s.currentPage - 1);
+  const size = pageBaseSize(pageIndex) ?? { w: 612, h: 792 };
+  const flat = shape === "line" || shape === "arrow";
+  const w = Math.min(160, size.w * 0.4);
+  const h = flat ? 0 : shape === "ellipse" ? w * 0.75 : w * 0.6;
+  const [cx, cy] = visibleCenter(pageIndex) ?? [size.w / 2, size.h / 2];
+  const x = Math.min(Math.max(cx - w / 2, 0), size.w - w);
+  const y = Math.min(Math.max(cy - h / 2, 0), size.h - h);
+  s.setTool("none");
+  s.addItem({ id: newId(), kind: "shape", shape, page: pageIndex, x, y, w, h, color: SHAPE_RED, width: 3 });
+}
+
 /** Adds an image item, centred in the visible part of the current page. */
 function placeImage(src: string, aspect: number): void {
   const signature = { src, aspect };
@@ -440,7 +457,12 @@ export async function print(): Promise<void> {
   const doc = controller.document;
   if (!doc) return;
   await withBusy("Preparing to print…", () =>
-    printDocument(doc, pendingItems(useStore.getState().items), (page, total) => useStore.getState().setBusy(`Preparing page ${page} of ${total}…`)),
+    printDocument(
+      doc,
+      pendingItems(useStore.getState().items),
+      (page, total) => useStore.getState().setBusy(`Preparing page ${page} of ${total}…`),
+      (controller.pdfViewer as unknown as { optionalContentConfigPromise?: Promise<unknown> | null } | null)?.optionalContentConfigPromise,
+    ),
   );
 }
 

@@ -2,9 +2,10 @@
 // operations the Rust engine writes into the file.
 import { AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist";
 import { backend, fontFile, type EditOp, type FontInfo } from "../backend";
-import type { InkItem, OverlayItem, TextItem } from "../store";
+import type { InkItem, OverlayItem, ShapeItem, TextItem } from "../store";
 import { baselineOffsetEm, frameToMatrix, imageMatrix, isWinAnsi, LINE_HEIGHT, TEXT_FONT, textMatrix } from "./geometry";
 import { inkCurves, inkSvgPath } from "./ink";
+import { shapePath, shapeStrokes } from "./shapes";
 
 /** Pixels per point when text has to be drawn as an image (non-Latin scripts): ~290 dpi. */
 const TEXT_RASTER_SCALE = 4;
@@ -82,6 +83,19 @@ function drawText(ctx: CanvasRenderingContext2D, lines: string[], fontSize: numb
   lines.forEach((line, i) => ctx.fillText(line, x * k, (y + baseline + i * fontSize * LINE_HEIGHT) * k));
 }
 
+/** Draws a shape exactly as the editor shows it and the engine writes it. */
+function drawShape(ctx: CanvasRenderingContext2D, item: ShapeItem, k: number) {
+  ctx.save();
+  ctx.translate(item.x * k, item.y * k);
+  ctx.scale(k, k);
+  ctx.lineWidth = item.width;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = item.color;
+  ctx.stroke(new Path2D(shapePath(item)));
+  ctx.restore();
+}
+
 /** Draws a stroke exactly as the editor shows it and the engine writes it. */
 function drawInk(ctx: CanvasRenderingContext2D, item: InkItem, k: number) {
   ctx.save();
@@ -145,6 +159,11 @@ export async function buildEditOps(doc: PDFDocumentProxy, items: OverlayItem[]):
       if (quads.length) ops.push({ kind: "highlight", pageIndex: item.page, quads, color: hexToRgb(item.color) });
       continue;
     }
+    if (item.kind === "shape") {
+      const matrix = frameToMatrix(viewport, [item.x, item.y], [item.x + 1, item.y], [item.x, item.y + 1]);
+      ops.push({ kind: "ink", pageIndex: item.page, matrix, color: hexToRgb(item.color), width: item.width, strokes: shapeStrokes(item) });
+      continue;
+    }
     if (item.kind === "ink") {
       // Stroke space is base space shifted to the item's box: x right, y down, 1 unit = 1 pt.
       const matrix = frameToMatrix(viewport, [item.x, item.y], [item.x + 1, item.y], [item.x, item.y + 1]);
@@ -202,7 +221,13 @@ function rotateQuarter(source: HTMLCanvasElement): HTMLCanvasElement {
 }
 
 /** Prints through the system dialog: pages are rendered at 200 dpi with unsaved edits drawn on top. */
-export async function printDocument(doc: PDFDocumentProxy, items: OverlayItem[], progress: (page: number, total: number) => void): Promise<void> {
+export async function printDocument(
+  doc: PDFDocumentProxy,
+  items: OverlayItem[],
+  progress: (page: number, total: number) => void,
+  /** The viewer's layer visibility, so layers hidden on screen stay hidden on paper. */
+  layers?: Promise<unknown> | null,
+): Promise<void> {
   const container = document.getElementById("print-container");
   if (!container) return;
   container.replaceChildren();
@@ -221,10 +246,11 @@ export async function printDocument(doc: PDFDocumentProxy, items: OverlayItem[],
     const ctx = context2d(canvas);
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvas, viewport, intent: "print", annotationMode: AnnotationMode.ENABLE_STORAGE }).promise;
+        await page.render({ canvas, viewport, intent: "print", annotationMode: AnnotationMode.ENABLE_STORAGE, ...(layers ? { optionalContentConfigPromise: layers as never } : {}) }).promise;
     for (const item of items.filter((it) => it.page === n - 1)) {
       if (item.kind === "text") drawText(ctx, textLines(item), item.fontSize, item.color, item.x, item.y, k, item.font);
       else if (item.kind === "ink") drawInk(ctx, item, k);
+      else if (item.kind === "shape") drawShape(ctx, item, k);
       else if (item.kind === "highlight") drawHighlight(ctx, item.rects, item.color, k);
       else ctx.drawImage(await loadImage(item.src), item.x * k, item.y * k, item.w * k, item.h * k);
     }

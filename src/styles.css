@@ -366,38 +366,19 @@ textarea,
   font-variant-numeric: tabular-nums;
 }
 
-/* Labelled toolbar buttons take their content's width, not Fluent's 96 px minimum. */
-.toolbar button:has(> .tb-label) {
+/* Icon-only buttons; a dropdown's chevron sits close to its icon. */
+.toolbar button:has(> .tb-chevron) {
   min-width: 0;
-  padding-inline: 8px;
+  padding-inline: 5px;
+  gap: 0;
 }
 
-/* Labels give way in two steps as the window narrows, so Home and the page
-   controls never get pushed off the left edge (measured: all labels need
-   about 1,440 px, the primary ones about 1,200 px). */
-@media (max-width: 1439px) {
-  .tb-label-secondary {
-    display: none;
-  }
-  .toolbar button:has(> .tb-label-secondary) {
-    padding-inline: 5px;
-  }
-  /* Fluent keeps the gap between icon and label after the label hides, pushing the icon left. */
-  .toolbar button:has(> .tb-label-secondary) > [class*="__icon"] {
-    margin-inline: 0;
-  }
+.toolbar button:has(> .tb-chevron) > [class*="__icon"] {
+  margin-inline: 0;
 }
 
-@media (max-width: 1199px) {
-  .tb-label {
-    display: none;
-  }
-  .toolbar button:has(> .tb-label) {
-    padding-inline: 5px;
-  }
-  .toolbar button:has(> .tb-label) > [class*="__icon"] {
-    margin-inline: 0;
-  }
+.page-field {
+  white-space: nowrap;
 }
 
 @media (max-width: 899px) {
@@ -526,8 +507,17 @@ textarea,
 }
 
 /* Drawing: the pen owns the page, so text selection, links and form fields step aside. */
-.viewer-scroll:is(.tool-draw, .tool-erase) {
+.viewer-scroll:is(.tool-draw, .tool-erase, .tool-measure, .tool-area, .tool-calibrate) {
   user-select: none;
+}
+
+.viewer-scroll:is(.tool-measure, .tool-area, .tool-calibrate) .page {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.viewer-scroll:is(.tool-measure, .tool-area, .tool-calibrate) :is(.textLayer, .textLayer *, .annotationLayer, .annotationLayer *, .tantou-overlay .item) {
+  pointer-events: none !important;
 }
 
 .viewer-scroll:is(.tool-draw, .tool-erase) .page {
@@ -662,8 +652,10 @@ textarea,
   height: 22px;
   margin-right: 7px;
   border-radius: 4px;
-  background: var(--accent-page);
-  color: #fff;
+  /* See-through, so the page's own text next to the box stays visible while lining it up. */
+  border: 1px solid color-mix(in srgb, var(--accent-page) 70%, transparent);
+  background: color-mix(in srgb, var(--accent-page) 16%, transparent);
+  color: var(--accent-page);
   cursor: move;
   opacity: 0;
   transform: translateY(-50%);
@@ -2091,4 +2083,337 @@ textarea,
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.grip:hover {
+  background: color-mix(in srgb, var(--accent-page) 30%, transparent);
+}
+
+/* While an item is dragged its bar steps aside and its outline thins, so what's under it shows. */
+.item.dragging .item-bar {
+  display: none;
+}
+
+.text-item.dragging .text-content {
+  outline-width: 1px;
+  outline-style: dashed;
+}
+
+.text-item.dragging .grip {
+  opacity: 0.55;
+}
+
+/* The bar over a selected item is see-through, so the lines above stay visible. */
+.tantou-overlay .item-bar {
+  background: rgb(36 32 32 / 0.55);
+  backdrop-filter: blur(6px) saturate(1.4);
+}
+
+.drag-guides {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.drag-guides line {
+  stroke: var(--accent-page);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  opacity: 0.85;
+}
+
+.drag-guides line.strong {
+  stroke-dasharray: none;
+  opacity: 1;
+}
+
+/* Shapes: picked on their line, like drawings. */
+.tantou-overlay .shape-item {
+  pointer-events: none;
+}
+
+.shape-item > svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+}
+
+.tantou-overlay .shape-item.selected {
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+  outline: 1.5px solid var(--accent-page);
+  outline-offset: 4px;
+}
+
+.tantou-overlay .shape-item.selected.flat {
+  outline: none;
+}
+
+.shape-item:hover:not(.selected) {
+  outline: 1px dashed rgb(0 0 0 / 0.45);
+  outline-offset: 4px;
+}
+
+.shape-item.flat:hover:not(.selected) {
+  outline: none;
+}
+
+.resize-handle.end {
+  cursor: move;
+}
+
+.shape-widths {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.shape-width {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.05);
+  cursor: pointer;
+}
+
+.shape-width span {
+  display: block;
+  width: 20px;
+  border-radius: 4px;
+  background: var(--text-1);
+}
+
+.shape-width:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+
+.shape-width.on {
+  border-color: var(--accent);
+}
+
+/* ---- Blueprint: measurements ---- */
+.measure-preview,
+.measure-shape {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.measure-preview polyline,
+.measure-shape :is(polyline, polygon) {
+  fill: none;
+  stroke: #0a7cff;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.measure-preview polyline {
+  stroke-dasharray: 5 3;
+}
+
+.measure-preview.calibrate polyline {
+  stroke: #e8590c;
+}
+
+.measure-shape polygon {
+  fill: rgb(10 124 255 / 0.12);
+}
+
+.measure-shape circle {
+  fill: #fff;
+  stroke: #0a7cff;
+  stroke-width: 1.5;
+}
+
+.measurement {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.measure-label {
+  position: absolute;
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgb(10 124 255 / 0.45);
+  background: rgb(255 255 255 / 0.72);
+  backdrop-filter: blur(6px);
+  color: #08386f;
+  font: 600 11px/16px "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+}
+
+.measure-label.live {
+  padding-right: 8px;
+  transform: translate(12px, -130%);
+  pointer-events: none;
+}
+
+.measure-remove {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.5;
+}
+
+.measure-remove:hover {
+  opacity: 1;
+  background: rgb(10 124 255 / 0.15);
+}
+
+.scale-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scale-row .fui-Input {
+  flex: 1;
+  min-width: 0;
+}
+
+.scale-one {
+  color: var(--text-2);
+}
+
+.scale-unit.scale-unit {
+  min-width: 84px;
+}
+
+.scale-calibrate.scale-calibrate {
+  margin-top: 10px;
+  padding-left: 0;
+}
+
+.layers-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow-y: auto;
+  /* Room for the checkboxes' focus ring, which would otherwise call up a scrollbar. */
+  padding: 2px;
+}
+
+.layers-all {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.layers-empty,
+.layers-note {
+  margin: 8px 0 0;
+  color: var(--text-2);
+}
+
+.tb-chevron {
+  margin-left: 2px;
+  opacity: 0.7;
+}
+
+/* ---- Ruler: a frosted strip laid over the page, like Apple's drawing ruler ---- */
+.viewer-stage {
+  overflow: hidden;
+}
+
+.draw-ruler {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  border-radius: 6px;
+  border: 1px solid rgb(255 255 255 / 0.28);
+  /* Tinted glass without blur: the page's text stays readable through it. */
+  background: rgb(30 30 36 / 0.42);
+  backdrop-filter: saturate(1.4);
+  box-shadow:
+    0 6px 24px rgb(0 0 0 / 0.28),
+    inset 0 1px 0 rgb(255 255 255 / 0.18);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.draw-ruler:active {
+  cursor: grabbing;
+}
+
+.draw-ruler-ticks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.draw-ruler-angle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  transform: translate(-50%, -50%);
+  color: #fff;
+  font: 600 15px/1 "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  pointer-events: none;
+}
+
+.draw-ruler-angle span {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.7;
+}
+
+.ruler-grip {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
+  transform: translate(-50%, -50%);
+  cursor: alias;
+  touch-action: none;
+}
+
+.ruler-grip:hover {
+  background: rgb(255 255 255 / 0.3);
 }

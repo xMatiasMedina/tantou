@@ -1,4 +1,5 @@
 // Window-wide keyboard shortcuts (Acrobat/Edge conventions where they exist).
+import { cancelMeasuring } from "./blueprint";
 import { useEffect } from "react";
 import { closeToHub, controller, openWithDialog, print, save } from "./actions";
 import { FOCUS_FIND_EVENT } from "./components/FindBar";
@@ -73,6 +74,7 @@ export function useShortcuts(): void {
         s.redo();
       } else if (e.key === "Escape") {
         if (s.findOpen) s.setFindOpen(false);
+        else if (cancelMeasuring()) return;
         else if (s.selectedId) s.select(null);
         else if (s.tool !== "none") s.setTool("none");
       } else if (s.selectedId && (e.key === "Delete" || e.key === "Backspace")) {

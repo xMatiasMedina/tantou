@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { confirmLeave, openPath } from "./actions";
 import { stopBeforeClose } from "./ai/assistant";
 import { backend, type SystemInfo } from "./backend";
+import { ScaleDialog } from "./components/BlueprintMenu";
 import { BusyOverlay, Notifier, PagePositionDialog, PasswordDialog, UnsavedDialog } from "./components/Dialogs";
 import { DropOverlay } from "./components/DropOverlay";
 import { OrganizeDialog } from "./components/OrganizeDialog";
@@ -126,6 +127,7 @@ export default function App() {
         <UnsavedDialog />
         <SignatureDialog />
         <PagePositionDialog />
+        <ScaleDialog />
         <OrganizeDialog />
         <SettingsDialog system={system} />
         <Notifier />

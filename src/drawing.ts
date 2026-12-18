@@ -4,6 +4,7 @@
 import { controller, pageBaseSize } from "./actions";
 import { displayToBase } from "./pdf/geometry";
 import { inkBox, simplify } from "./pdf/ink";
+import { rulerGuide } from "./components/Ruler";
 import { newId, useStore, type Pen } from "./store";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -60,10 +61,35 @@ function draw(down: PointerEvent, pageEl: HTMLElement, container: HTMLElement) {
 
   const points: number[] = [];
   let d = "";
+  // Started beside the ruler: the stroke becomes a straight line along its edge, as long
+  // as the stretch of edge the pointer has covered.
+  const guide = rulerGuide(down.clientX, down.clientY, (pen.width * k) / 2);
+  let span: [[number, number], [number, number]] | null = null;
+  const toPage = (clientX: number, clientY: number) => {
+    const rect = pageEl.getBoundingClientRect();
+    const sx = Math.min(Math.max(clientX - rect.left, 0), rect.width);
+    const sy = Math.min(Math.max(clientY - rect.top, 0), rect.height);
+    return { sx, sy, at: displayToBase(sx / k, sy / k, rotation, base.w, base.h) };
+  };
   track(
     down,
     container,
     (clientX, clientY) => {
+      if (guide) {
+        const [gx, gy] = guide.project(clientX, clientY);
+        if (!span) span = [[gx, gy], [gx, gy]];
+        else {
+          // Keep the two points furthest apart along the edge.
+          const [a, b] = span;
+          const ab = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (Math.hypot(gx - a[0], gy - a[1]) > ab) span = [a, [gx, gy]];
+          else if (Math.hypot(gx - b[0], gy - b[1]) > ab) span = [[gx, gy], b];
+        }
+        const ends = span.map(([x, y]) => toPage(x, y));
+        points.splice(0, points.length, ...ends[0].at, ...ends[1].at);
+        path.setAttribute("d", `M${ends[0].sx.toFixed(1)} ${ends[0].sy.toFixed(1)}L${ends[1].sx.toFixed(1)} ${ends[1].sy.toFixed(1)}l0.01 0`);
+        return;
+      }
       const rect = pageEl.getBoundingClientRect();
       const sx = Math.min(Math.max(clientX - rect.left, 0), rect.width);
       const sy = Math.min(Math.max(clientY - rect.top, 0), rect.height);

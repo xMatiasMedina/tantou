@@ -7,7 +7,7 @@ import { recolorHighlight, removeHighlight, type HighlightTarget } from "../high
 import { DEFAULT_PRESETS, useHighlightColors } from "../highlightColors";
 
 /** Opens the system colour picker at `initial`; resolves with the picked colour once it closes. */
-function pickColor(initial: string): Promise<string> {
+export function pickColor(initial: string): Promise<string> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "color";
